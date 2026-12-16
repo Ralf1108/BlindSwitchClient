@@ -12,3 +12,75 @@ test('SHA-256, room id and proof of work', async () => {
   assert.ok(!checkProof('00112233445566778899aabbccddeeff', 30, n));
   assert.match(VERSION, /^\d+\.\d+\.\d+$/);
 });
+
+// ---------- the connection against a fake BlindSwitch (WebSocket replaced) ----------
+import { connect as relayConnect, canPack } from '../relay.js';
+
+// A tiny BlindSwitch: one room, forwards text messages as { type: 'msg', from, data } and binary [to][payload] as [from][payload].
+function fakeServer() {
+  const socks = []; let next = 0, frames = 0, bytes = 0;
+  class WS {
+    constructor() { this.readyState = 0; this.peer = ++next; socks.push(this); setTimeout(() => { this.readyState = 1; this.in({ type: 'welcome' }); }, 1); }
+    in(m) { const d = typeof m === 'string' || m instanceof ArrayBuffer ? m : JSON.stringify(m); setTimeout(() => this.readyState === 1 && this.onmessage && this.onmessage({ data: d }), 1); }
+    send(x) {
+      frames++; bytes += x.length || x.byteLength;
+      if (typeof x === 'string') {
+        const m = JSON.parse(x);
+        if (m.type === 'enter') { this.in({ type: 'joined', peer: this.peer, host: socks[0].peer, num: this.peer }); for (const s of socks) s.in({ type: 'members', host: socks[0].peer, members: socks.map(k => ({ peer: k.peer })) }); }
+        else if (m.type === 'msg') for (const s of socks) if (s !== this && (!m.to || m.to === s.peer)) s.in({ type: 'msg', from: this.peer, data: m.data });
+        return;
+      }
+      if (x.length > 16384) throw new Error('relay: message too large');
+      const to = new DataView(x.buffer, x.byteOffset).getUint32(0);
+      for (const s of socks) if (s !== this && (!to || to === s.peer)) { const b = new Uint8Array(x.length); b.set(x); new DataView(b.buffer).setUint32(0, this.peer); s.in(b.buffer); }
+    }
+    close() { this.readyState = 3; }
+  }
+  return { WS, stats: () => ({ frames, bytes }) };
+}
+async function pair(opts = {}) {
+  const srv = fakeServer(), saved = globalThis.WebSocket; globalThis.WebSocket = srv.WS;
+  const got = { a: [], b: [] };
+  const mk = k => relayConnect({ url: 'ws://x', room: 'r', ...opts, msg: (f, d) => got[k].push(['msg', d]), bin: (f, b) => got[k].push(['bin', [...b]]) });
+  const a = mk('a'), b = mk('b');
+  globalThis.WebSocket = saved;
+  await sleep(30);
+  return { a, b, got, srv };
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+test('relay: text and binary arrive in the order sent, packed or not', async () => {
+  assert.equal(canPack, true, 'Node has CompressionStream');
+  const { a, b, got } = await pair();
+  const long = { k: 'w', s: 'abc'.repeat(200) }, bin = new Uint8Array(400).fill(7);
+  a.send({ t: 'start' }); a.sendBin(bin); a.send(long); a.sendBin(new Uint8Array([1, 2, 3])); a.send({ t: 'end' });
+  await sleep(100);
+  assert.deepEqual(got.b, [['msg', { t: 'start' }], ['bin', [...bin]], ['msg', long], ['bin', [1, 2, 3]], ['msg', { t: 'end' }]]);
+  assert.equal(a.num, 1); assert.equal(b.num, 2);
+  a.close(); b.close();
+});
+
+test('relay: long messages are packed and split under the 16 kB limit', async () => {
+  const { a, b, got, srv } = await pair();
+  let x = 1; const noise = () => (x = (x * 1103515245 + 12345) % 2147483648) % 256;   // hardly compressible
+  const big = { k: 'w', s: Array.from({ length: 60000 }, () => String.fromCharCode(97 + noise() % 26)).join('') };
+  const before = srv.stats().bytes;
+  a.send(big);
+  const bin = new Uint8Array(30000).map((_, i) => i % 10);   // compresses well
+  a.sendBin(bin);
+  await sleep(300);
+  assert.deepEqual(got.b[0], ['msg', big]);
+  assert.deepEqual(got.b[1][1].length, 30000);
+  assert.ok(srv.stats().bytes - before < 60000 + 2000, 'packed: less than the text itself');
+  a.close(); b.close();
+});
+
+test('relay: pack: false sends everything as it is', async () => {
+  const { a, b, got, srv } = await pair({ pack: false });
+  const before = srv.stats().bytes, s = 'x'.repeat(2000);
+  a.send({ s }); a.sendBin(new Uint8Array(500));
+  await sleep(50);
+  assert.deepEqual(got.b, [['msg', { s }], ['bin', [...new Uint8Array(500)]]]);
+  assert.ok(srv.stats().bytes - before > 2500, 'not packed');
+  a.close(); b.close();
+});

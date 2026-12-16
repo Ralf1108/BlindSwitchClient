@@ -73,13 +73,31 @@ function solveProof(challenge, bits, done, alive) {
   run();
 }
 
+// ---------- Packing ----------
+// Binary packets on the relay carry one tag byte before the payload. Long messages are packed with Deflate (RFC 1951,
+// no header, CompressionStream: browsers and Node) when that makes them smaller; packed ones over PART bytes go in parts.
+const T_BIN = 1, T_Z = 2, T_ZPART = 3, T_ZBIN = 4, T_ZBINPART = 5;
+const PART = 15000, MAX_PARTS = 32;
+const canPack = !!(globalThis.CompressionStream && globalThis.DecompressionStream && globalThis.Response);
+const pipe = (bytes, Ctor) => {
+  const st = new Ctor('deflate-raw'), w = st.writable.getWriter();
+  w.write(bytes).catch(() => {}); w.close().catch(() => {});
+  return new globalThis.Response(st.readable).arrayBuffer().then(b => new Uint8Array(b));
+};
+const deflate = bytes => pipe(bytes, globalThis.CompressionStream);
+const inflate = bytes => pipe(bytes, globalThis.DecompressionStream);
+
 // ---------- Connection ----------
-// o: { url, room, name, status(code), joined(c), members(list, host), msg(from, data), bin(from, Uint8Array), closed({ code, message }) }
-// Result c: { peer, host, members, sent, received, send(data, to), sendBin(bytes, to), close() }
-// to 0 or omitted: to everybody else in the room.
+// o: { url, room, name, pack (default true), packMin (default 90), status(code), joined(c), members(list, host),
+//      msg(from, data), bin(from, Uint8Array), closed({ code, message }) }
+// Result c: { peer, host, num, members, sent, received, send(data, to), sendBin(bytes, to), close() }
+// to 0 or omitted: to everybody else in the room. Messages arrive in the order they were sent, text and binary alike.
 function relay(o) {
-  let ws, closed = false, entered = false;
-  const c = { peer: 0, host: 0, members: [], sent: 0, received: 0, send() {}, sendBin() {}, close() { closed = true; } };
+  let ws, closed = false, entered = false, seq = 0;
+  const pack = o.pack !== false && canPack, packMin = o.packMin || 90;
+  let outQ = Promise.resolve(), inQ = Promise.resolve();   // one queue each way keeps the order while packing runs
+  const parts = {};
+  const c = { peer: 0, host: 0, num: 0, members: [], sent: 0, received: 0, send() {}, sendBin() {}, close() { closed = true; } };
   const end = why => {
     if (closed) return;
     closed = true;
@@ -93,13 +111,32 @@ function relay(o) {
   const enter = pow => raw(Object.assign({ type: 'enter', room: o.room, name: o.name || 'Player' }, pow === undefined ? {} : { pow }));
   const open = () => !closed && ws.readyState === 1;
 
+  const later = f => { inQ = inQ.then(() => (closed ? null : f())).catch(() => {}); };
+  const deliver = (from, tag, body) => {
+    if (tag === T_BIN) later(() => { if (o.bin) o.bin(from, body); });
+    else if (tag === T_Z) later(() => inflate(body).then(b => { if (!closed && o.msg) o.msg(from, JSON.parse(new TextDecoder().decode(b))); }));
+    else if (tag === T_ZBIN) later(() => inflate(body).then(b => { if (!closed && o.bin) o.bin(from, b); }));
+  };
   ws.onmessage = ev => {
     if (closed) return;
-    if (typeof ev.data !== 'string') {           // binary packet: 4 bytes sender, then the payload
+    if (typeof ev.data !== 'string') {           // binary packet: 4 bytes sender, 1 byte tag, then the payload
       const b = new Uint8Array(ev.data);
-      if (b.length < 5) return;
+      if (b.length < 6) return;
       c.received += b.length;
-      if (o.bin) o.bin(new DataView(b.buffer, b.byteOffset).getUint32(0), b.subarray(4));
+      const from = new DataView(b.buffer, b.byteOffset).getUint32(0), tag = b[4], body = b.subarray(5);
+      if ((tag === T_ZPART || tag === T_ZBINPART) && body.length > 4) {   // part of a long packed message: id (2), index, count
+        const id = body[0] << 8 | body[1], i = body[2], n = body[3], key = from + ':' + tag + ':' + id;
+        if (n > MAX_PARTS || i >= n) return;
+        const a = parts[key] || (parts[key] = { n, got: 0, s: [], len: 0 });
+        if (a.s[i] === undefined) { a.s[i] = body.slice(4); a.got++; a.len += body.length - 4; }
+        if (a.got === a.n) {
+          delete parts[key];
+          const z = new Uint8Array(a.len); let p = 0;
+          for (const x of a.s) { z.set(x, p); p += x.length; }
+          deliver(from, tag === T_ZPART ? T_Z : T_ZBIN, z);
+        }
+        const keys = Object.keys(parts); if (keys.length > 16) delete parts[keys[0]];
+      } else deliver(from, tag, body);
       return;
     }
     let m;
@@ -110,9 +147,9 @@ function relay(o) {
       if (o.status) o.status('proof');
       solveProof(m.challenge, m.bits, n => { if (!closed) enter(n); }, () => !closed);
     }
-    else if (m.type === 'joined') { c.peer = m.peer; c.host = m.host; entered = true; if (o.joined) o.joined(c); }
+    else if (m.type === 'joined') { c.peer = m.peer; c.host = m.host; c.num = m.num || 0; entered = true; if (o.joined) o.joined(c); }
     else if (m.type === 'members') { c.host = m.host; c.members = m.members || []; if (o.members) o.members(c.members, m.host); }
-    else if (m.type === 'msg') { if (o.msg) o.msg(m.from, m.data); }
+    else if (m.type === 'msg') { const from = m.from, d = m.data; later(() => { if (o.msg) o.msg(from, d); }); }   // after packed ones still unpacking
     else if (m.type === 'error' || m.type === 'bye') end({ code: m.code, message: m.message });
   };
   ws.onerror = () => {};
@@ -120,14 +157,35 @@ function relay(o) {
     ? { code: 'lost', message: 'Connection to the multiplayer server lost' }
     : { code: 'connect', message: 'Could not reach the multiplayer server' });
 
-  c.send = (data, to) => { if (open()) raw({ type: 'msg', to: to || 0, data }); };
-  c.sendBin = (bytes, to) => {
-    if (!open()) return;
-    const b = new Uint8Array(4 + bytes.length);
+  const tagged = (tag, bytes, to) => {
+    const b = new Uint8Array(5 + bytes.length);
     new DataView(b.buffer).setUint32(0, to || 0);
-    b.set(bytes, 4);
+    b[4] = tag; b.set(bytes, 5);
     c.sent += b.length;
     ws.send(b);
+  };
+  // Packed, when smaller; over PART bytes in parts. ok(z): is the packed form worth it?
+  const packed = (z, whole, part, to) => {
+    if (z.length <= PART) { tagged(whole, z, to); return; }
+    const n = Math.ceil(z.length / PART), id = ++seq & 65535;
+    for (let i = 0; i < n; i++) {
+      const p = z.subarray(i * PART, (i + 1) * PART), b = new Uint8Array(4 + p.length);
+      b[0] = id >> 8; b[1] = id & 255; b[2] = i; b[3] = n; b.set(p, 4);
+      tagged(part, b, to);
+    }
+  };
+  const queue = f => { outQ = outQ.then(() => (open() ? f() : null)).catch(() => {}); };
+  c.send = (data, to) => {
+    if (!open()) return;
+    const s = JSON.stringify(data), plain = () => raw({ type: 'msg', to: to || 0, data });
+    if (!pack || s.length < packMin) { queue(plain); return; }
+    queue(() => deflate(new TextEncoder().encode(s)).then(z => { if (!open()) return; if (z.length + 5 < s.length + 30) packed(z, T_Z, T_ZPART, to); else plain(); }, plain));
+  };
+  c.sendBin = (bytes, to) => {
+    if (!open()) return;
+    const copy = bytes.slice();                 // the caller may reuse its buffer while packing runs
+    if (!pack || copy.length < packMin) { queue(() => tagged(T_BIN, copy, to)); return; }
+    queue(() => deflate(copy).then(z => { if (!open()) return; if (z.length < copy.length) packed(z, T_ZBIN, T_ZBINPART, to); else tagged(T_BIN, copy, to); }, () => tagged(T_BIN, copy, to)));
   };
   c.close = () => {
     if (closed) return;
@@ -372,7 +430,7 @@ function connectDirect(o) {
 
 
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 
 function connect(o) {

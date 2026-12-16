@@ -20,8 +20,13 @@ BlindSwitchClient keeps the relay for meeting and as a safety net, and moves the
   using the relay.
 - **Nothing gets lost:** the switch from relay to direct link happens while the game runs, without losing or
   reordering a single message.
+- **Smaller on the relay:** long messages are packed (Deflate) before they go through the relay, and messages over the
+  relay's size limit are split and put together again. Over a direct link they go as they are.
+- **Easy to check:** the game can show which way each link takes (WiFi, internet direct, via the server), and a
+  troubleshooting call tells why.
+- **Modules or not:** ES modules, or one classic script for pages that must also run from `file://`.
 
-Used by [CouchFight](https://github.com/Ralf1108/CouchFight) for its online multiplayer.
+Used by [CouchFight](https://github.com/Ralf1108/CouchFight) and [Sandbox War](https://github.com/Ralf1108/SandboxWar) for their online multiplayer.
 
 ## Who talks to whom
 
@@ -138,12 +143,29 @@ A page that cannot use modules (for example a game that must also run from `file
 `BlindSwitch.connect(o)`, `BlindSwitch.connectDirect(o)`, `BlindSwitch.roomId(…)`, `BlindSwitch.STUN`, `BlindSwitch.VERSION`.
 The file is generated from the three modules (`npm run classic`); `npm test` fails if it is out of date.
 
+### Packing on the relay
+
+On the relay every message costs: delay, the relay's data limits, and traffic on the server. So `relay.js` packs:
+
+- A text message (JSON) of at least `packMin` characters, or a binary one of at least `packMin` bytes, is packed with
+  Deflate (`CompressionStream('deflate-raw')`). The packed form is sent only if it is smaller; otherwise the message goes as it is.
+- A packed message over 15 000 bytes goes in parts (up to 32) and is put together again on arrival. That keeps even
+  long messages under BlindSwitch's 16 kB limit, for example a whole game state for a player who joins.
+- Text and binary messages share one queue each way, so a short message never overtakes a long one that is still being packed.
+- Packing costs very little: measured on CouchFight's game states, about 35 µs per message. It saved 15–25 % on small
+  binary game states and about 75 % on a 5 kB JSON state.
+- Without `CompressionStream` (old browsers) messages simply go unpacked; every version can read both.
+- Over a direct link nothing is packed: bandwidth is no bottleneck there, and no server counts it. Long text messages
+  go in parts of 16 000 characters (option `part`).
+
+All members of a room must use the same format: 1.4.0 adds a tag byte to binary messages on the relay, so it does not
+meet 1.3.0 or older in one room (make the version part of the room name).
+
 ### Your own relay client
 
 `connect({ connect: myRelayConnect, … })` puts the direct links on top of any relay client with the same shape
 (`send(data, to)`, `sendBin(bytes, to)`, `close()`, `peer`, `host`, `members`, callbacks `joined`, `members`, `msg`, `bin`,
-`closed`). Extra fields such as `num` show through. A game that packs or splits messages on the relay keeps doing so there;
-over a direct link a long text message goes in parts of 16 000 characters (option `part`) and arrives whole.
+`closed`). Extra fields such as `num` show through.
 
 ## Options
 
@@ -154,6 +176,9 @@ over a direct link a long text message goes in parts of 16 000 characters (optio
 | `wait` | `4000` | ms a partner gets to confirm the switch to a direct link, then it stays on the relay |
 | `RTC` | browser's `RTCPeerConnection` | another implementation (tests); without one, everything goes via the relay |
 | `connect` | `relay.js` | another relay connection with the same interface (tests) |
+| `pack` | `true` | `false`: never pack on the relay |
+| `packMin` | `90` | messages shorter than this (characters or bytes) are not packed |
+| `part` | `16000` | over a direct link, longer text messages go in parts of this many characters |
 
 ### Troubleshooting with `info(peer)`
 
@@ -222,7 +247,8 @@ has on the internet. They see the device's public IP address, nothing else; no g
 
 - No TURN: where no direct link is possible, the BlindSwitch relay forwards the data instead.
 - The relay's own limits still apply to everything that goes through it (BlindSwitch: 16 kB per message, 8 members per room).
-- Binary messages are not split over a direct link; keep them under 64 kB.
+- Binary messages are not split over a direct link; keep them under 64 kB. On the relay, a message that cannot be
+  packed (`pack: false`, or no `CompressionStream`) must stay under 16 kB.
 - Firefox on Android does not resolve the `.local` names of other devices, as far as known; between such devices a link in
   the same WiFi takes stage 2 (with STUN) or stays on the relay (without).
 - `lan` means "the link uses a local address", not strictly "the same WiFi": a VPN or two browser windows on one
@@ -240,6 +266,7 @@ npm test     # node --test, no browser and no relay needed
 
 | Version | Change |
 |---|---|
+| 1.4.0 | Packing on the relay (Deflate, parts over 15 kB, options `pack` and `packMin`); text and binary keep their order; `num` from the relay. Changes the wire format: binary messages carry a tag byte |
 | 1.3.0 | `blindswitch.classic.js` for pages without modules; long messages in parts over a direct link; `num` and other relay fields show through |
 | 1.2.0 | `info(peer)` for troubleshooting: candidates by type, the pair in use, why a link fell back |
 | 1.1.0 | `lan(peer)` and `paths().lan`: tell stage 1 (same network) from stage 2 (over the internet) |
