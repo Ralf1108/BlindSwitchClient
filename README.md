@@ -165,6 +165,21 @@ Typical readings:
 - `ice: 'failed'` and `why: 'connection failed'`: no candidate pair worked (isolated network, firewall).
 - `mine.srflx` missing although STUN is set: the STUN servers are not reachable from this network.
 
+#### Same WiFi, but "internet (direct)" instead of "WiFi"
+
+Seen with Firefox on a Windows desktop and Firefox on Android behind a FRITZ!Box: the pair used `srflx → srflx`
+(through the router's public address and straight back, about 0 ms), not `host`. Two hurdles, both on the desktop:
+
+1. **Hidden addresses:** Firefox offers its local addresses only as random `.local` names, and neither side could
+   resolve the other's name. Fix on one side is enough: in `about:config` set
+   `media.peerconnection.ice.obfuscate_host_addresses` to `false` (then every web page can read that local address).
+2. **Firewall:** With the real address offered, the phone's checks reached the desktop unasked, and the Windows firewall
+   dropped them. Fix: network profile "Private", and Firefox allowed for private networks
+   (Windows Security → Firewall → Allow an app through firewall).
+
+After both, the pair became `host → prflx` (the phone's address learned from its packets) and `lan` turned `true`.
+Worth it only for the label: the detour through the router is just as fast.
+
 ## How it works
 
 - **Meeting:** All members connect to the relay as usual. When two are in the same room, the one with the lower peer
