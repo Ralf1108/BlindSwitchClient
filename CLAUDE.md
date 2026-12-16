@@ -8,7 +8,7 @@ Everything about use and behaviour is in [README.md](README.md).
 |---|---|
 | `connect.js` | facade `connect(o)`, `VERSION`, re-exports |
 | `relay.js` | WebSocket connection to BlindSwitch, room id, SHA-256, proof of work |
-| `direct.js` | WebRTC links per pair, switch without overtaking, fallback to the relay |
+| `direct.js` | WebRTC links per pair, switch without overtaking, fallback to the relay, WiFi or internet (`lan`) |
 | `test/` | `node --test` with a fake relay and a fake WebRTC |
 
 ## Rules
@@ -16,7 +16,7 @@ Everything about use and behaviour is in [README.md](README.md).
 - Plain ES modules, no dependencies, no build step, no DOM. Must run in the browser and in Node (tests).
 - English everywhere (code, comments, docs, commits), like BlindSwitch.
 - Games copy the three files; keep their interface stable. On any change raise `VERSION` in `connect.js` and `package.json`
-  (semver: interface change = major) and note it in the README if the use changes.
+  (semver: interface change = major, new feature = minor) and add a line to the table "Versions" in the README.
 - The relay protocol belongs to BlindSwitch (`SPECIFICATION.md` there). Nothing here may need a server change.
 - Commit each topic on its own. Push only when Ralf says so. Repo: https://github.com/Ralf1108/BlindSwitchClient
 

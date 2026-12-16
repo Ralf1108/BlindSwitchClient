@@ -75,6 +75,30 @@ anything. If a direct link breaks, messages continue via the relay.
 No dependencies, no build step: plain ES modules. Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
 tested with BlindSwitch 1.0.5.
 
+## Which stage is in use?
+
+`c.paths()` counts the other members by the way their messages take, `c.direct(peer)` and `c.lan(peer)` answer per member:
+
+| Stage | `direct(peer)` | `lan(peer)` | counted in `paths()` as |
+|---|---|---|---|
+| 1. Direct, same network | `true` | `true` | `direct` and `lan` |
+| 2. Direct, over the internet | `true` | `false` | `direct` only |
+| 3. Relay | `false` | `false` | `relay` |
+
+So stage 2 is `direct - lan`. A link starts on the relay and moves to stage 1 or 2 within about a second; `lan` is
+known a moment after `direct` (it is read from the WebRTC statistics). Poll `paths()` once a second to show it, for
+example in a lobby:
+
+```js
+function connectionLabel(c) {
+  const p = c.paths(), wifi = p.lan, web = p.direct - p.lan;
+  const parts = [[wifi, 'WiFi'], [web, 'internet, direct'], [p.relay, 'via the server']].filter(x => x[0]);
+  if (!parts.length) return '';                        // alone in the room
+  if (parts.length > 1) return 'Connection: mixed – ' + parts.map(x => `${x[0]} ${x[1]}`).join(', ');
+  return wifi ? 'Connection: WiFi (direct)' : web ? 'Connection: internet (direct)' : 'Connection: internet (via the server)';
+}
+```
+
 ## Use
 
 Copy `connect.js`, `relay.js` and `direct.js` into your game (keep them together) and import the facade:
@@ -127,6 +151,9 @@ statistics a direct link counts as not `lan`.
   answers "ok" on the new channel. Only then the held-back messages go out directly.
 - **To everybody:** While nobody is linked directly, a broadcast is one message to the relay. Otherwise each partner gets
   its own copy, directly or via the relay.
+- **WiFi or internet:** When a link turns direct, `direct.js` reads the selected candidate pair from `getStats()`. If the
+  local candidate is of type `host`, the packets stay inside the local network (stage 1); `srflx` or `prflx` means the
+  address came from STUN and the packets cross the internet (stage 2). It tries up to three times, a second apart.
 - **Fallback:** If a link cannot be set up (some company, hotel or guest networks isolate devices, some mobile networks block
   it) or breaks later, that pair continues via the relay, without a new attempt.
 
@@ -141,6 +168,8 @@ has on the internet. They see the device's public IP address, nothing else; no g
 
 - No TURN: where no direct link is possible, the BlindSwitch relay forwards the data instead.
 - The relay's own limits still apply to everything that goes through it (BlindSwitch: 16 kB per message, 8 members per room).
+- `lan` means "the link uses a local address", not strictly "the same WiFi": a VPN or two browser windows on one
+  machine also count as `lan`. Without statistics (old browsers) a direct link counts as stage 2.
 - Tested with a fake relay and fake WebRTC (`npm test`) and with real browser windows on one machine over a local relay;
   not yet between real devices.
 
@@ -149,6 +178,15 @@ has on the internet. They see the device's public IP address, nothing else; no g
 ```
 npm test     # node --test, no browser and no relay needed
 ```
+
+## Versions
+
+| Version | Change |
+|---|---|
+| 1.1.0 | `lan(peer)` and `paths().lan`: tell stage 1 (same network) from stage 2 (over the internet) |
+| 1.0.0 | First version: facade `connect()`, relay client, direct WebRTC links with fallback |
+
+The version of a copy is `VERSION` in its `connect.js`.
 
 ## License
 
