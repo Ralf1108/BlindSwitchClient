@@ -122,6 +122,7 @@ c.sendBin(new Uint8Array([1, 2, 3]));
 c.paths();                                    // { direct: 2, relay: 1, lan: 1 }: partners per way
 c.direct(peer);                               // true if this partner is linked directly
 c.lan(peer);                                  // true if that direct link stays inside the local network
+await c.info(peer);                           // troubleshooting, see below
 ```
 
 `lan` comes from the WebRTC statistics: a direct link whose local candidate is of type `host` stays inside the
@@ -139,6 +140,30 @@ statistics a direct link counts as not `lan`.
 | `wait` | `4000` | ms a partner gets to confirm the switch to a direct link, then it stays on the relay |
 | `RTC` | browser's `RTCPeerConnection` | another implementation (tests); without one, everything goes via the relay |
 | `connect` | `relay.js` | another relay connection with the same interface (tests) |
+
+### Troubleshooting with `info(peer)`
+
+`await c.info(peer)` tells why a link is where it is:
+
+```js
+{
+  state: 'direct',                 // 'relay' | 'wait' (switching) | 'direct'
+  lan: false,                      // direct inside the local network?
+  why: '',                         // why it fell back to the relay, e.g. 'connection failed', 'no ok on the channel'
+  ice: 'connected', conn: 'connected',            // RTCPeerConnection.iceConnectionState / connectionState
+  mine:   { host: 2, mdns: 2, srflx: 1 },        // own candidates by type; mdns: host ones hidden behind a .local name
+  theirs: { host: 1, mdns: 1, srflx: 1 },        // the partner's candidates as they arrived
+  pair: { local: { type: 'srflx', protocol: 'udp', address: '…' }, remote: { … }, rtt: 0.004 },   // the way in use, rtt in s
+}
+```
+
+Typical readings:
+
+- `theirs.host` equals `theirs.mdns`, the pair uses `srflx` or `prflx` in the same WiFi: this browser cannot resolve the
+  partner's `.local` name (multicast DNS), so the link goes via the router's public address and straight back
+  (stage 2 although both are at home; still fast). Without STUN (`stun: []`) such a pair stays on the relay.
+- `ice: 'failed'` and `why: 'connection failed'`: no candidate pair worked (isolated network, firewall).
+- `mine.srflx` missing although STUN is set: the STUN servers are not reachable from this network.
 
 ## How it works
 
@@ -168,6 +193,8 @@ has on the internet. They see the device's public IP address, nothing else; no g
 
 - No TURN: where no direct link is possible, the BlindSwitch relay forwards the data instead.
 - The relay's own limits still apply to everything that goes through it (BlindSwitch: 16 kB per message, 8 members per room).
+- Firefox on Android does not resolve the `.local` names of other devices, as far as known; between such devices a link in
+  the same WiFi takes stage 2 (with STUN) or stays on the relay (without).
 - `lan` means "the link uses a local address", not strictly "the same WiFi": a VPN or two browser windows on one
   machine also count as `lan`. Without statistics (old browsers) a direct link counts as stage 2.
 - Tested with a fake relay and fake WebRTC (`npm test`) and with real browser windows on one machine over a local relay;
@@ -183,6 +210,7 @@ npm test     # node --test, no browser and no relay needed
 
 | Version | Change |
 |---|---|
+| 1.2.0 | `info(peer)` for troubleshooting: candidates by type, the pair in use, why a link fell back |
 | 1.1.0 | `lan(peer)` and `paths().lan`: tell stage 1 (same network) from stage 2 (over the internet) |
 | 1.0.0 | First version: facade `connect()`, relay client, direct WebRTC links with fallback |
 

@@ -7,12 +7,12 @@
 // connect(o): o = { url, room, name, status, joined, members, msg, bin, closed } (see relay.js), plus optional
 //   direct: false  relay only        stun: [...]  own STUN list, [] = direct only within the same network
 //   connect: fn    another relay connection with the interface of relay.js (tests, other transports)
-// Result c: { peer, host, members, sent, received, send(data, to), sendBin(bytes, to), close(), direct(peer), lan(peer), paths() }
+// Result c: { peer, host, members, sent, received, send(data, to), sendBin(bytes, to), close(), direct(peer), lan(peer), paths(), info(peer) }
 
 import { connect as relay, roomId, sha256, checkProof, solveProof } from './relay.js';
 import { connectDirect, STUN } from './direct.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 export { roomId, sha256, checkProof, solveProof, STUN, relay, connectDirect };
 
 export function connect(o) {
@@ -22,6 +22,7 @@ export function connect(o) {
     const c = base(o);
     c.direct = () => false;
     c.lan = () => false;
+    c.info = async () => ({ state: 'relay', why: o.direct === false ? 'direct: false' : 'no WebRTC in this browser' });
     c.paths = () => { const n = c.members.filter(m => m.peer && m.peer !== c.peer).length; return { direct: 0, relay: n, lan: 0 }; };
     return c;
   }

@@ -12,6 +12,7 @@
 //   wait     ms a partner gets to confirm the switch to the direct link (default 4000)
 // Result: like relay.js connect(), plus direct(peer) (is this partner direct?), lan(peer) (direct inside the local network?)
 // and paths() ({ direct, relay, lan }: partners per way; lan counts the direct ones that stay inside the local network).
+// info(peer) is for troubleshooting: a promise of what the link to that partner looks like (see README).
 //
 // Order during the switch: once the channel is open, each side sends "go" via the relay and holds back further messages
 // to that partner. When "go" arrives, the partner has handled everything sent before it via the relay and answers "ok" on
@@ -51,12 +52,20 @@ export function connectDirect(o) {
   function make(peer) {
     let pc;
     try { pc = new RTC({ iceServers: stun.length ? [{ urls: stun }] : [] }); } catch { return null; }
-    const L = { peer, pc, dc: null, state: 'relay', queue: [], ice: [], okDue: false, timer: 0, dead: false };
-    pc.onicecandidate = e => { if (e.candidate) sig(peer, { ice: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') fallback(L); };
+    const L = { peer, pc, dc: null, state: 'relay', queue: [], ice: [], okDue: false, timer: 0, dead: false, why: '', mine: {}, theirs: {} };
+    pc.onicecandidate = e => { if (e.candidate) { count(L.mine, e.candidate.candidate); sig(peer, { ice: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); } };
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') fallback(L, 'connection ' + pc.connectionState); };
     pc.ondatachannel = e => wire(L, e.channel);
     links.set(peer, L);
     return L;
+  }
+
+  // Candidates by type (host, srflx, prflx, relay); host candidates hidden behind a random .local name count as 'mdns' too
+  function count(into, line) {
+    const s = String(line || ''), m = / typ (\w+)/.exec(s);
+    if (!m) return;
+    into[m[1]] = (into[m[1]] || 0) + 1;
+    if (m[1] === 'host' && /\.local /.test(s)) into.mdns = (into.mdns || 0) + 1;
   }
 
   async function offer(L) {
@@ -65,7 +74,7 @@ export function connectDirect(o) {
       wire(L, L.pc.createDataChannel('data'));
       await L.pc.setLocalDescription(await L.pc.createOffer());
       sig(L.peer, { sdp: desc(L.pc.localDescription) });
-    } catch { fallback(L); }
+    } catch { fallback(L, 'offer failed'); }
   }
 
   const desc = d => ({ type: d.type, sdp: d.sdp });
@@ -80,6 +89,7 @@ export function connectDirect(o) {
         if (m.sdp.type === 'offer') { await L.pc.setLocalDescription(await L.pc.createAnswer()); sig(from, { sdp: desc(L.pc.localDescription) }); }
         for (const c of L.ice.splice(0)) await L.pc.addIceCandidate(c);
       } else if (m.ice) {
+        count(L.theirs, m.ice.candidate);
         if (L.pc.remoteDescription) await L.pc.addIceCandidate(m.ice); else L.ice.push(m.ice);
       } else if (m.go) {                                    // everything the partner sent before via the relay has arrived
         if (L.dc && L.dc.readyState === 'open') say(L, { ok: 1 }); else L.okDue = true;
@@ -108,9 +118,9 @@ export function connectDirect(o) {
       L.state = 'wait';
       sig(L.peer, { go: 1 });
       if (L.okDue) { L.okDue = false; say(L, { ok: 1 }); }
-      L.timer = setTimeout(() => { if (L.state === 'wait') fallback(L); }, wait);
+      L.timer = setTimeout(() => { if (L.state === 'wait') fallback(L, 'no ok on the channel'); }, wait);
     };
-    dc.onclose = () => fallback(L);
+    dc.onclose = () => fallback(L, 'channel closed');
     dc.onmessage = e => {
       if (typeof e.data === 'string') {
         extraRecv += e.data.length;
@@ -138,21 +148,21 @@ export function connectDirect(o) {
         if (item.bytes) { L.dc.send(item.bytes); extraSent += item.bytes.length; }
         else { const s = JSON.stringify(item.data); L.dc.send(s); extraSent += s.length; }
         return;
-      } catch { fallback(L); }
+      } catch { fallback(L, 'send failed'); }
     }
     viaRelay(item, L.peer);
   }
   const viaRelay = (item, to) => { if (item.bytes) r.sendBin(item.bytes, to); else r.send(item.data, to); };
   function flush(L) { for (const item of L.queue.splice(0)) out(L, item); }
 
-  function fallback(L) {
+  function fallback(L, why = 'closed') {
     if (L.dead) return;
-    L.dead = true; clearTimeout(L.timer);
+    L.dead = true; L.why = why; clearTimeout(L.timer);
     L.state = 'relay';
     flush(L);
     try { L.pc.close(); } catch { /* already closed */ }
   }
-  function drop(L) { fallback(L); links.delete(L.peer); }
+  function drop(L) { fallback(L, 'partner left'); links.delete(L.peer); }
   function closeAll() { closed = true; for (const L of [...links.values()]) drop(L); }
 
   const others = () => r.members.map(m => m.peer).filter(p => p && p !== r.peer);
@@ -172,6 +182,19 @@ export function connectDirect(o) {
     close: () => { closeAll(); r.close(); },
     direct: peer => (links.get(peer) || {}).state === 'direct',
     lan: peer => c.direct(peer) && links.get(peer).lan === true,
+    info: async peer => {
+      const L = links.get(peer);
+      if (!L) return { state: RTC ? 'relay' : 'no WebRTC', why: RTC ? 'no link yet' : 'no WebRTC in this browser' };
+      const out = { state: L.state, lan: L.lan === true, why: L.why, ice: L.pc.iceConnectionState, conn: L.pc.connectionState, mine: { ...L.mine }, theirs: { ...L.theirs } };
+      try {
+        const st = await L.pc.getStats(), all = [...st.values()];
+        const tr = all.find(s => s.type === 'transport' && s.selectedCandidatePairId);
+        const pair = tr ? st.get(tr.selectedCandidatePairId) : all.find(s => s.type === 'candidate-pair' && (s.selected || (s.nominated && s.state === 'succeeded')));
+        const side = id => { const x = id && st.get(id); return x ? { type: x.candidateType, protocol: x.protocol, address: x.address || x.ip || '' } : null; };
+        if (pair) out.pair = { local: side(pair.localCandidateId), remote: side(pair.remoteCandidateId), rtt: pair.currentRoundTripTime };
+      } catch { /* no stats */ }
+      return out;
+    },
     paths: () => { const all = others(), direct = all.filter(p => c.direct(p)).length; return { direct, relay: all.length - direct, lan: all.filter(p => c.lan(p)).length }; },
   };
   return c;

@@ -43,7 +43,7 @@ function makeRTC(opts = {}) {
     createDataChannel() { return (this.dc = new DC()); }
     async createOffer() { return { type: 'offer', sdp: 'pc' + this.id }; }
     async createAnswer() { return { type: 'answer', sdp: 'pc' + this.id }; }
-    async setLocalDescription(d) { this.localDescription = d; setTimeout(() => this.onicecandidate && this.onicecandidate({ candidate: { candidate: 'c' + this.id } }), 0); }
+    async setLocalDescription(d) { this.localDescription = d; setTimeout(() => this.onicecandidate && this.onicecandidate({ candidate: { candidate: `candidate:${this.id} 1 udp 1 ab12.local 5000 typ host` } }), 0); }
     async setRemoteDescription(d) {
       this.remoteDescription = d;
       if (d.type !== 'answer' || opts.never) return;
@@ -55,7 +55,8 @@ function makeRTC(opts = {}) {
     async addIceCandidate() {}
     async getStats() {   // opts.way: the type of the local candidate the link took ('host' = local network)
       if (!opts.way) throw new Error('no stats');
-      return new Map([['t', { type: 'transport', selectedCandidatePairId: 'p' }], ['p', { type: 'candidate-pair', localCandidateId: 'l' }], ['l', { type: 'local-candidate', candidateType: opts.way }]]);
+      return new Map([['t', { type: 'transport', selectedCandidatePairId: 'p' }], ['p', { type: 'candidate-pair', localCandidateId: 'l', remoteCandidateId: 'r', currentRoundTripTime: 0.004 }],
+        ['l', { type: 'local-candidate', candidateType: opts.way, protocol: 'udp', address: '' }], ['r', { type: 'remote-candidate', candidateType: 'host', protocol: 'udp', address: '' }]]);
     }
     close() { this.connectionState = 'closed'; if (this.dc) this.dc.close(); }
   }
@@ -135,4 +136,20 @@ test('lan() tells a direct link inside the local network from one across the int
     assert.deepEqual(a.paths(), { direct: 1, relay: 0, lan }, way);
     a.close(); b.close();
   }
+});
+
+test('info() describes a link for troubleshooting', async () => {
+  const relay = makeRelay(), RTC = makeRTC({ way: 'srflx' });
+  const a = connect({ connect: relay.connect, RTC }), b = connect({ connect: relay.connect, RTC });
+  await sleep(300);
+  const i = await a.info(b.peer);
+  assert.equal(i.state, 'direct');
+  assert.equal(i.lan, false);
+  assert.deepEqual(i.mine, { host: 1, mdns: 1 });
+  assert.deepEqual(i.theirs, { host: 1, mdns: 1 });
+  assert.deepEqual(i.pair.local, { type: 'srflx', protocol: 'udp', address: '' });
+  assert.equal(i.pair.rtt, 0.004);
+  const off = connect({ connect: makeRelay().connect, RTC, direct: false });
+  assert.equal((await off.info(1)).why, 'direct: false');
+  a.close(); b.close(); off.close();
 });
