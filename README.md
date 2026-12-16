@@ -1,7 +1,66 @@
 # BlindSwitchClient
 
-Browser client for the [BlindSwitch](https://github.com/Ralf1108/Blindswitch) relay, made for small multiplayer browser games.
-One call connects; the library picks the best way by itself:
+**Multiplayer for browser games, as direct as possible.** A small JavaScript library that connects the players of a
+browser game with each other: directly from device to device where the network allows it, and through the
+[BlindSwitch](https://github.com/Ralf1108/Blindswitch) relay where it does not. The game calls one function and does not
+have to care which way its messages take.
+
+## What it is for
+
+Browsers cannot simply open a connection to each other. A server always has to bring them together, and a plain
+relay server then carries every message of the game. That works everywhere, but every message takes the detour through
+the server: more delay, and more traffic on the server.
+
+BlindSwitchClient keeps the relay for meeting and as a safety net, and moves the game traffic onto a direct link
+(WebRTC) whenever one is possible:
+
+- **Faster:** two phones on the same WiFi talk to each other through the router, not through a server somewhere else.
+- **Less load on the relay:** once the players are linked directly, the relay only keeps them in the room.
+- **Always works:** if a network blocks direct links (company or hotel WiFi, some mobile networks), the game simply keeps
+  using the relay.
+- **Nothing gets lost:** the switch from relay to direct link happens while the game runs, without losing or
+  reordering a single message.
+
+Used by [CouchFight](https://github.com/Ralf1108/CouchFight) for its online multiplayer.
+
+## Who talks to whom
+
+```mermaid
+flowchart LR
+    subgraph home["Same WiFi"]
+        A["Phone A<br/>game"]
+        B["Laptop B<br/>game"]
+    end
+    C["Phone C<br/>game, mobile network"]
+    R[("BlindSwitch relay")]
+    S["STUN server<br/>tells each device its public address"]
+
+    A <-->|"1 · direct, same network"| B
+    A <-->|"2 · direct over the internet"| C
+    B <-.->|"3 · via the relay, if direct is blocked"| R
+    R <-.-> C
+    A -.-|"meet and exchange addresses"| R
+    C -.-|"own public address?"| S
+```
+
+## What happens when a game connects
+
+```mermaid
+flowchart TD
+    start(["Game calls connect()"]) --> join["Join the room on the BlindSwitch relay"]
+    join --> flow["Messages flow via the relay right away"]
+    join --> meet["For each partner: exchange addresses via the relay"]
+    meet --> same{"Same network?"}
+    same -->|yes| s1["Stage 1: direct link in the WiFi"]
+    same -->|no| net{"Direct link over the internet possible?"}
+    net -->|yes| s2["Stage 2: direct link over the internet"]
+    net -->|no| s3["Stage 3: stay on the relay"]
+    s1 --> sw["Switch over: held-back messages go out directly,<br/>nothing lost, nothing out of order"]
+    s2 --> sw
+    sw -->|"link breaks"| s3
+```
+
+## The three stages
 
 | Stage | When | Where the data goes | Helper |
 |---|---|---|---|
@@ -9,9 +68,9 @@ One call connects; the library picks the best way by itself:
 | 2. Direct, over the internet | different networks (e.g. WiFi and mobile) | device → internet → device, no server in between | WebRTC; a STUN server only tells each device its public address |
 | 3. Relay | when 1 and 2 do not work | device → BlindSwitch → device | the relay forwards everything |
 
-The relay is always needed to meet: the devices exchange their addresses through it. Messages flow via the relay right
-away; as soon as a direct link stands (usually under a second), they switch over without losing or reordering anything.
-If a direct link breaks, messages continue via the relay.
+The relay is always needed to meet: the devices exchange their addresses through it. Messages flow via the relay
+right away; as soon as a direct link stands (usually under a second), they switch over without losing or reordering
+anything. If a direct link breaks, messages continue via the relay.
 
 No dependencies, no build step: plain ES modules. Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
 tested with BlindSwitch 1.0.5.
