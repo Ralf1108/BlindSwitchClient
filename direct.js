@@ -10,7 +10,8 @@
 //   stun     list of STUN servers (default STUN, [] = direct only within the same network)
 //   RTC      RTCPeerConnection (default: the browser's; without it everything goes via the relay)
 //   wait     ms a partner gets to confirm the switch to the direct link (default 4000)
-// Result: like relay.js connect(), plus direct(peer) (is this partner direct?) and paths() ({ direct, relay }).
+// Result: like relay.js connect(), plus direct(peer) (is this partner direct?), lan(peer) (direct inside the local network?)
+// and paths() ({ direct, relay, lan }: partners per way; lan counts the direct ones that stay inside the local network).
 //
 // Order during the switch: once the channel is open, each side sends "go" via the relay and holds back further messages
 // to that partner. When "go" arrives, the partner has handled everything sent before it via the relay and answers "ok" on
@@ -86,6 +87,19 @@ export function connectDirect(o) {
     } catch { /* a candidate does not fit: the others usually suffice */ }
   }
 
+  // Which way did the direct link take? A local candidate of type 'host' means the packets stay inside the local
+  // network (Wi-Fi/LAN); 'srflx'/'prflx' means they cross the internet (the address came from STUN).
+  async function classify(L, tries = 3) {
+    if (!L.pc || typeof L.pc.getStats !== 'function') return;
+    try {
+      const st = await L.pc.getStats(), all = [...st.values()];
+      const tr = all.find(s => s.type === 'transport' && s.selectedCandidatePairId);
+      const pair = tr ? st.get(tr.selectedCandidatePairId) : all.find(s => s.type === 'candidate-pair' && (s.selected || (s.nominated && s.state === 'succeeded')));
+      const loc = pair && st.get(pair.localCandidateId);
+      if (loc && loc.candidateType) { L.lan = loc.candidateType === 'host'; return; }
+    } catch { /* no stats: unknown */ }
+    if (tries > 1 && !L.dead && !closed) setTimeout(() => classify(L, tries - 1), 1000);
+  }
   function wire(L, dc) {
     L.dc = dc;
     dc.binaryType = 'arraybuffer';
@@ -102,7 +116,7 @@ export function connectDirect(o) {
         extraRecv += e.data.length;
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (m && typeof m === 'object' && m[TAG]) {
-          if (m[TAG].ok && L.state === 'wait') { clearTimeout(L.timer); L.state = 'direct'; flush(L); }
+          if (m[TAG].ok && L.state === 'wait') { clearTimeout(L.timer); L.state = 'direct'; flush(L); classify(L); }
           return;
         }
         if (o.msg) o.msg(L.peer, m);
@@ -157,7 +171,8 @@ export function connectDirect(o) {
     sendBin: (bytes, to) => each({ bytes }, to),
     close: () => { closeAll(); r.close(); },
     direct: peer => (links.get(peer) || {}).state === 'direct',
-    paths: () => { const all = others(), direct = all.filter(p => c.direct(p)).length; return { direct, relay: all.length - direct }; },
+    lan: peer => c.direct(peer) && links.get(peer).lan === true,
+    paths: () => { const all = others(), direct = all.filter(p => c.direct(p)).length; return { direct, relay: all.length - direct, lan: all.filter(p => c.lan(p)).length }; },
   };
   return c;
 }

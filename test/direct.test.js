@@ -53,6 +53,10 @@ function makeRTC(opts = {}) {
       setTimeout(() => { this.dc.open(); theirs.open(); }, 30);
     }
     async addIceCandidate() {}
+    async getStats() {   // opts.way: the type of the local candidate the link took ('host' = local network)
+      if (!opts.way) throw new Error('no stats');
+      return new Map([['t', { type: 'transport', selectedCandidatePairId: 'p' }], ['p', { type: 'candidate-pair', localCandidateId: 'l' }], ['l', { type: 'local-candidate', candidateType: opts.way }]]);
+    }
     close() { this.connectionState = 'closed'; if (this.dc) this.dc.close(); }
   }
   PC.reg = reg;
@@ -80,7 +84,7 @@ test('switches to the direct link, no message overtakes an older one', async () 
   assert.deepEqual(got.b, all);
   assert.deepEqual(got.a, all);
   assert.equal(a.direct(b.peer), true);
-  assert.deepEqual(a.paths(), { direct: 1, relay: 0 });
+  assert.deepEqual(a.paths(), { direct: 1, relay: 0, lan: 0 });
   const before = relay.count();
   for (let i = 0; i < 10; i++) a.send({ i });
   await sleep(50);
@@ -118,5 +122,17 @@ test('direct: false keeps everything on the relay and still offers direct() and 
   await sleep(40);
   assert.deepEqual(got, [0, 1, 2, 3, 4]);
   assert.equal(a.direct(b.peer), false);
-  assert.deepEqual(a.paths(), { direct: 0, relay: 1 });
+  assert.deepEqual(a.paths(), { direct: 0, relay: 1, lan: 0 });
+});
+
+test('lan() tells a direct link inside the local network from one across the internet', async () => {
+  for (const [way, lan] of [['host', 1], ['srflx', 0]]) {
+    const relay = makeRelay(), RTC = makeRTC({ way });
+    const a = connect({ connect: relay.connect, RTC }), b = connect({ connect: relay.connect, RTC });
+    await sleep(300);
+    assert.equal(a.direct(b.peer), true, way);
+    assert.equal(a.lan(b.peer), lan === 1, way);
+    assert.deepEqual(a.paths(), { direct: 1, relay: 0, lan }, way);
+    a.close(); b.close();
+  }
 });

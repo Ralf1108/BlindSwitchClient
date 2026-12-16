@@ -95,9 +95,14 @@ const c = connect({
 
 c.send({ hello: 1 });                         // to everybody else; c.send(data, peer) to one
 c.sendBin(new Uint8Array([1, 2, 3]));
-c.paths();                                    // { direct: 2, relay: 1 }: partners per way
+c.paths();                                    // { direct: 2, relay: 1, lan: 1 }: partners per way
 c.direct(peer);                               // true if this partner is linked directly
+c.lan(peer);                                  // true if that direct link stays inside the local network
 ```
+
+`lan` comes from the WebRTC statistics: a direct link whose local candidate is of type `host` stays inside the
+local network (stage 1); `srflx`/`prflx` means it crosses the internet with the help of STUN (stage 2). Without
+statistics a direct link counts as not `lan`.
 
 `c.sent` and `c.received` count bytes on all ways together. `c.close()` leaves the room.
 
