@@ -131,7 +131,21 @@ statistics a direct link counts as not `lan`.
 
 `c.sent` and `c.received` count bytes on all ways together. `c.close()` leaves the room.
 
-### Options
+#### Without ES modules: `blindswitch.classic.js`
+
+A page that cannot use modules (for example a game that must also run from `file://`) copies the single file
+`blindswitch.classic.js` and loads it with a plain `<script>`. It sets `window.BlindSwitch` with the same functions:
+`BlindSwitch.connect(o)`, `BlindSwitch.connectDirect(o)`, `BlindSwitch.roomId(…)`, `BlindSwitch.STUN`, `BlindSwitch.VERSION`.
+The file is generated from the three modules (`npm run classic`); `npm test` fails if it is out of date.
+
+### Your own relay client
+
+`connect({ connect: myRelayConnect, … })` puts the direct links on top of any relay client with the same shape
+(`send(data, to)`, `sendBin(bytes, to)`, `close()`, `peer`, `host`, `members`, callbacks `joined`, `members`, `msg`, `bin`,
+`closed`). Extra fields such as `num` show through. A game that packs or splits messages on the relay keeps doing so there;
+over a direct link a long text message goes in parts of 16 000 characters (option `part`) and arrives whole.
+
+## Options
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -208,6 +222,7 @@ has on the internet. They see the device's public IP address, nothing else; no g
 
 - No TURN: where no direct link is possible, the BlindSwitch relay forwards the data instead.
 - The relay's own limits still apply to everything that goes through it (BlindSwitch: 16 kB per message, 8 members per room).
+- Binary messages are not split over a direct link; keep them under 64 kB.
 - Firefox on Android does not resolve the `.local` names of other devices, as far as known; between such devices a link in
   the same WiFi takes stage 2 (with STUN) or stays on the relay (without).
 - `lan` means "the link uses a local address", not strictly "the same WiFi": a VPN or two browser windows on one
@@ -225,6 +240,7 @@ npm test     # node --test, no browser and no relay needed
 
 | Version | Change |
 |---|---|
+| 1.3.0 | `blindswitch.classic.js` for pages without modules; long messages in parts over a direct link; `num` and other relay fields show through |
 | 1.2.0 | `info(peer)` for troubleshooting: candidates by type, the pair in use, why a link fell back |
 | 1.1.0 | `lan(peer)` and `paths().lan`: tell stage 1 (same network) from stage 2 (over the internet) |
 | 1.0.0 | First version: facade `connect()`, relay client, direct WebRTC links with fallback |

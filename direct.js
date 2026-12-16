@@ -24,7 +24,7 @@ const TAG = '$rtc';                                         // marks this module
 
 export function connectDirect(o) {
   const RTC = o.RTC === undefined ? globalThis.RTCPeerConnection : o.RTC;
-  const stun = o.stun || STUN, wait = o.wait || 4000;
+  const stun = o.stun || STUN, wait = o.wait || 4000, PART = o.part || 16000;   // PART: longer text goes over a direct channel in parts
   const links = new Map();                                  // partner -> { pc, dc, state: 'relay' | 'wait' | 'direct', queue, ice, okDue, timer, dead }
   let closed = false, extraSent = 0, extraRecv = 0;
 
@@ -52,7 +52,7 @@ export function connectDirect(o) {
   function make(peer) {
     let pc;
     try { pc = new RTC({ iceServers: stun.length ? [{ urls: stun }] : [] }); } catch { return null; }
-    const L = { peer, pc, dc: null, state: 'relay', queue: [], ice: [], okDue: false, timer: 0, dead: false, why: '', mine: {}, theirs: {} };
+    const L = { peer, pc, dc: null, state: 'relay', queue: [], ice: [], okDue: false, timer: 0, dead: false, why: '', mine: {}, theirs: {}, partId: 0, parts: null };
     pc.onicecandidate = e => { if (e.candidate) { count(L.mine, e.candidate.candidate); sig(peer, { ice: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); } };
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') fallback(L, 'connection ' + pc.connectionState); };
     pc.ondatachannel = e => wire(L, e.channel);
@@ -127,6 +127,16 @@ export function connectDirect(o) {
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (m && typeof m === 'object' && m[TAG]) {
           if (m[TAG].ok && L.state === 'wait') { clearTimeout(L.timer); L.state = 'direct'; flush(L); classify(L); }
+          const q = m[TAG];
+          if (q.part) {                                     // a part of a long message
+            if (!L.parts || L.parts.id !== q.part) L.parts = { id: q.part, s: [] };
+            L.parts.s[q.i] = q.s;
+            if (L.parts.s.filter(x => x !== undefined).length === q.n) {
+              const whole = L.parts.s.join(''); L.parts = null;
+              let d; try { d = JSON.parse(whole); } catch { return; }
+              if (o.msg) o.msg(L.peer, d);
+            }
+          }
           return;
         }
         if (o.msg) o.msg(L.peer, m);
@@ -146,7 +156,14 @@ export function connectDirect(o) {
     if (L.state === 'direct') {
       try {
         if (item.bytes) { L.dc.send(item.bytes); extraSent += item.bytes.length; }
-        else { const s = JSON.stringify(item.data); L.dc.send(s); extraSent += s.length; }
+        else {
+          const s = JSON.stringify(item.data);
+          if (s.length <= PART) { L.dc.send(s); extraSent += s.length; }
+          else {   // long text in parts: a channel takes only so much per message (Chrome: 256 KiB); ordered, so they arrive in a row
+            const n = Math.ceil(s.length / PART), id = ++L.partId;
+            for (let i = 0; i < n; i++) { const p = JSON.stringify({ [TAG]: { part: id, i, n, s: s.slice(i * PART, (i + 1) * PART) } }); L.dc.send(p); extraSent += p.length; }
+          }
+        }
         return;
       } catch { fallback(L, 'send failed'); }
     }
@@ -175,7 +192,7 @@ export function connectDirect(o) {
   }
 
   const c = {
-    get peer() { return r.peer; }, get host() { return r.host; }, get members() { return r.members; },
+    get peer() { return r.peer; }, get host() { return r.host; }, get members() { return r.members; }, get num() { return r.num; },
     get sent() { return r.sent + extraSent; }, get received() { return r.received + extraRecv; },
     send: (data, to) => each({ data }, to),
     sendBin: (bytes, to) => each({ bytes }, to),

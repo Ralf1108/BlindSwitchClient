@@ -153,3 +153,25 @@ test('info() describes a link for troubleshooting', async () => {
   assert.equal((await off.info(1)).why, 'direct: false');
   a.close(); b.close(); off.close();
 });
+
+test('a long message goes over the direct channel in parts and arrives whole, in order', async () => {
+  const relay = makeRelay(), RTC = makeRTC(), got = [];
+  const a = connect({ connect: relay.connect, RTC, part: 1000 });
+  const b = connect({ connect: relay.connect, RTC, msg: (f, d) => got.push(d) });
+  await sleep(300);
+  assert.equal(a.direct(b.peer), true);
+  const before = relay.count(), big = { k: 'w', s: 'x'.repeat(5500) };
+  a.send({ k: 1 }); a.send(big); a.send({ k: 2 });
+  await sleep(100);
+  assert.deepEqual(got, [{ k: 1 }, big, { k: 2 }]);
+  assert.equal(relay.count(), before);
+  a.close(); b.close();
+});
+
+test('extra fields of the relay connection, like num, show through', async () => {
+  const relay = makeRelay();
+  const base = o => Object.assign(relay.connect(o), { num: 7 });
+  const a = connect({ connect: base, RTC: makeRTC() });
+  assert.equal(a.num, 7);
+  a.close();
+});
