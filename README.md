@@ -115,6 +115,7 @@ const c = connect({
   url: 'wss://your-relay.example',            // BlindSwitch address
   room: roomId('MyGame v1', 'password'),      // room id from name and password
   name: 'Player',
+  status: s => {},                            // 'enter': relay reached; 'proof': new room, solving the puzzle
   joined: c => console.log('I am', c.peer),
   members: (list, host) => {},                // [{ peer, … }], host = longest member
   msg: (from, data) => {},                    // JSON messages
@@ -135,6 +136,26 @@ local network (stage 1); `srflx`/`prflx` means it crosses the internet with the 
 statistics a direct link counts as not `lan`.
 
 `c.sent` and `c.received` count bytes on all ways together. `c.close()` leaves the room.
+
+#### Connecting and closing
+
+- Until `status('enter')` the relay has not answered yet. A relay that sleeps when nobody uses it (Azure with
+  0 instances) needs up to about 25 seconds for the first player: show "connecting…" and do not give up earlier.
+- A new room costs a small computing puzzle (`status('proof')`): about a second on a PC, a few on a phone, more when
+  the relay is busy. Joining an existing room costs nothing.
+- `closed(why)` is called once; `why.message` is English text that can be shown to the player:
+
+| `why.code` | Meaning | What the game can do |
+|---|---|---|
+| `connect` | the relay could not be reached | check the address, try again later |
+| `lost` | the connection broke (network) | connect again |
+| `full` | the room has 8 members | another room |
+| `busy`, `rate-limited` | the relay or this address opened too many rooms or attempts | wait a minute |
+| `banned` | this address is banned for a while; the message says until when | wait |
+| `idle` | nothing went through the relay for 15 minutes (see [Limits](#limits)) | connect again |
+| `expired` | the room is older than 12 hours | connect again: the room is created anew |
+| `restart` | the relay restarts (an update) | connect again after a moment |
+| `proof-of-work`, `protocol` | a bug in the client | report it |
 
 #### Without ES modules: `blindswitch.classic.js`
 
@@ -238,6 +259,12 @@ Worth it only for the label: the detour through the router is just as fast.
 
 ## Privacy
 
+- **Nothing is encrypted by this library.** On the relay, messages go as they are (packed, not sealed): whoever runs the
+  relay can read them. `wss://` only protects the way to the relay. A game that needs secrecy must encrypt its own data
+  before `send` (BlindSwitch is built for that: it treats all data as opaque bytes).
+- **Direct links are encrypted** by WebRTC itself (DTLS): nobody in between can read them.
+- **The room name** is a hash of room name and password (`roomId`); the relay never sees either.
+
 For stage 2 the browser asks public STUN servers (`stun.l.google.com:19302`, `stun.cloudflare.com:3478`) which address it
 has on the internet. They see the device's public IP address, nothing else; no game data passes through them. Pass
 `stun: []` to avoid them; then direct links only work within the same network. Browsers hide local addresses behind random
@@ -245,8 +272,23 @@ has on the internet. They see the device's public IP address, nothing else; no g
 
 ## Limits
 
-- No TURN: where no direct link is possible, the BlindSwitch relay forwards the data instead.
-- The relay's own limits still apply to everything that goes through it (BlindSwitch: 16 kB per message, 8 members per room).
+- **No TURN.** A TURN server forwards WebRTC traffic when no direct link works. It needs its own server with open UDP
+  ports, login data that each page must get, and it carries all traffic of such pairs. BlindSwitch already does that
+  job over a plain WebSocket on port 443, which passes nearly every firewall: where no direct link works, the pair
+  simply stays on the relay (stage 3). The price: on the relay, a lost packet delays the ones after it a little (TCP),
+  which TURN over UDP would not.
+- **A room closes after 15 minutes without traffic through the relay** (BlindSwitch `rooms.idle`; `closed` with code
+  `idle`). When every member is linked directly, nothing goes through the relay, so the room closes after 15 minutes and
+  the game ends although the direct links still work. The game cannot avoid it today (once a link is direct, `send`
+  uses it): connect again on `idle`. A fix belongs in the library (a small sign of life over the relay). Rooms also
+  end after 12 hours (`expired`).
+- **The relay's limits** apply to everything that goes through it (BlindSwitch defaults):
+  - 16 kB per message (packing and parts handle that, see above), 8 members per room;
+  - per member 600 messages a second and 64 kB a second, counted as delivered: a message to everybody in a room of
+    8 counts 7 times. Over that, data is dropped, not delayed;
+  - per address (all players behind one router together) 200 MB an hour, or the address is banned. A game state at
+    30 frames a second to 7 players reaches that quickly: keep relay traffic small, it is only the fallback.
+  - Details: [BlindSwitch: Protection against abuse](https://github.com/Ralf1108/Blindswitch/blob/main/docs/protection.md).
 - Binary messages are not split over a direct link; keep them under 64 kB. On the relay, a message that cannot be
   packed (`pack: false`, or no `CompressionStream`) must stay under 16 kB.
 - Firefox on Android does not resolve the `.local` names of other devices, as far as known; between such devices a link in

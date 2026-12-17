@@ -19,6 +19,10 @@ Everything about use and behaviour is in [README.md](README.md).
 - Games copy the three files; keep their interface stable. On any change raise `VERSION` in `connect.js` and `package.json`
   (semver: interface change = major, new feature = minor) and add a line to the table "Versions" in the README.
 - The relay protocol belongs to BlindSwitch (`SPECIFICATION.md` there). Nothing here may need a server change.
+- No relay address of a real server in the repo (the Azure address of BlindSwitch stays out); examples use
+  `wss://your-relay.example`.
+- Docs: plain English, short sentences, bullet points; keep the README in step with the code and with BlindSwitch's
+  limits (`SPECIFICATION.md` section 6 there).
 - Commit each topic on its own. Push only when Ralf says so. Repo: https://github.com/Ralf1108/BlindSwitchClient
 
 ## Users
@@ -33,3 +37,11 @@ Everything about use and behaviour is in [README.md](README.md).
 ```
 npm test
 ```
+
+## Open
+
+- A room where every pair is linked directly passes nothing over the relay and is closed after 15 minutes
+  (BlindSwitch `rooms.idle`, `closed` with code `idle`). Fix idea: a small sign of life over the relay, e.g. every
+  5 minutes while no message went through it; it needs a new version and a test.
+- Not tested between real devices yet, only browser windows on one machine.
+- The README shows two Mermaid diagrams; GitHub adds zoom buttons to them (BlindSwitch uses a hand-drawn SVG instead).
