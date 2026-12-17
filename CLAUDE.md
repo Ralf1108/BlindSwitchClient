@@ -19,6 +19,8 @@ Everything about use and behaviour is in [README.md](README.md).
 - English everywhere (code, comments, docs, commits), like BlindSwitch.
 - Games copy the three files; keep their interface stable. On any change raise `VERSION` in `connect.js` and `package.json`
   (semver: interface change = major, new feature = minor) and add a line to the table "Versions" in the README.
+- One relay per connection (`url`), no list of relays: all players of a room must meet on the same relay. A game that
+  wants several relays picks one and shares it with the room code.
 - The relay protocol belongs to BlindSwitch (`SPECIFICATION.md` there). Nothing here may need a server change.
 - No relay address of a real server in the repo (the Azure address of BlindSwitch stays out); examples use
   `wss://your-relay.example`.

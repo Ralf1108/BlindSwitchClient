@@ -48,7 +48,7 @@ The relay is always needed to meet: the devices exchange their addresses through
 right away; as soon as a direct link stands (usually under a second), they switch over without losing or reordering
 anything. If a direct link breaks, messages continue via the relay.
 
-No dependencies, no build step: plain ES modules. Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
+No dependencies, no build step: plain ES modules. Size: about 26 kB, 9.5 kB as the browser downloads it (gzip), not minified. Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
 tested with BlindSwitch 1.0.5.
 
 ## Which stage is in use?
@@ -164,6 +164,7 @@ that 1.4.x drops.
 
 | Option | Default | Meaning |
 |---|---|---|
+| `url` | (required) | address of one BlindSwitch relay. Only one: rooms live in that relay's memory, so all players of a room must use the same relay. There is no list and no spare relay; to offer several, let the game pick one and pass its address on with the room code |
 | `direct` | `true` | `false`: relay only (stage 3), like a plain relay client |
 | `stun` | `STUN` (Google, Cloudflare) | STUN servers for stage 2; `[]`: direct only within the same network |
 | `wait` | `4000` | ms a partner gets to confirm the switch to a direct link, then it stays on the relay |
