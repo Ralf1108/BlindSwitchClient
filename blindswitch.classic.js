@@ -76,7 +76,7 @@ function solveProof(challenge, bits, done, alive) {
 // ---------- Packing ----------
 // Binary packets on the relay carry one tag byte before the payload. Long messages are packed with Deflate (RFC 1951,
 // no header, CompressionStream: browsers and Node) when that makes them smaller; packed ones over PART bytes go in parts.
-const T_BIN = 1, T_Z = 2, T_ZPART = 3, T_ZBIN = 4, T_ZBINPART = 5;
+const T_BIN = 1, T_Z = 2, T_ZPART = 3, T_ZBIN = 4, T_ZBINPART = 5, T_ALIVE = 6;   // T_ALIVE: sign of life, receivers drop it
 const PART = 15000, MAX_PARTS = 32;
 const canPack = !!(globalThis.CompressionStream && globalThis.DecompressionStream && globalThis.Response);
 const pipe = (bytes, Ctor) => {
@@ -88,12 +88,15 @@ const deflate = bytes => pipe(bytes, globalThis.CompressionStream);
 const inflate = bytes => pipe(bytes, globalThis.DecompressionStream);
 
 // ---------- Connection ----------
-// o: { url, room, name, pack (default true), packMin (default 90), status(code), joined(c), members(list, host),
-//      msg(from, data), bin(from, Uint8Array), closed({ code, message }) }
+// o: { url, room, name, pack (default true), packMin (default 90), alive (default 240000), status(code), joined(c),
+//      members(list, host), msg(from, data), bin(from, Uint8Array), closed({ code, message }) }
+// alive: ms without anything sent over the relay after which a 1-byte sign of life goes to the room. The relay closes a
+// room after 15 minutes without traffic (rooms.idle), also when all partners talk over direct links. 0: never.
 // Result c: { peer, host, num, members, sent, received, send(data, to), sendBin(bytes, to), close() }
 // to 0 or omitted: to everybody else in the room. Messages arrive in the order they were sent, text and binary alike.
 function relay(o) {
-  let ws, closed = false, entered = false, seq = 0;
+  let ws, closed = false, entered = false, seq = 0, lastOut = Date.now(), aliveTimer = 0;
+  const alive = o.alive === undefined ? 240000 : o.alive;
   const pack = o.pack !== false && canPack, packMin = o.packMin || 90;
   let outQ = Promise.resolve(), inQ = Promise.resolve();   // one queue each way keeps the order while packing runs
   const parts = {};
@@ -101,13 +104,14 @@ function relay(o) {
   const end = why => {
     if (closed) return;
     closed = true;
+    clearInterval(aliveTimer);
     try { ws.close(); } catch { /* already closed */ }
     if (o.closed) o.closed(why);
   };
   try { ws = new WebSocket(o.url.replace(/\/+$/, '') + '/v1'); }
   catch { setTimeout(() => end({ code: 'connect', message: 'Could not reach the multiplayer server' }), 0); return c; }
   ws.binaryType = 'arraybuffer';
-  const raw = obj => { const s = JSON.stringify(obj); c.sent += s.length; ws.send(s); };
+  const raw = obj => { const s = JSON.stringify(obj); c.sent += s.length; lastOut = Date.now(); ws.send(s); };
   const enter = pow => raw(Object.assign({ type: 'enter', room: o.room, name: o.name || 'Player' }, pow === undefined ? {} : { pow }));
   const open = () => !closed && ws.readyState === 1;
 
@@ -162,8 +166,18 @@ function relay(o) {
     new DataView(b.buffer).setUint32(0, to || 0);
     b[4] = tag; b.set(bytes, 5);
     c.sent += b.length;
+    lastOut = Date.now();
     ws.send(b);
   };
+  // Sign of life: only while in a room with others and nothing else went over the relay for `alive` ms
+  if (alive > 0) {
+    aliveTimer = setInterval(() => {
+      if (!entered || !open() || Date.now() - lastOut < alive) return;
+      if (!c.members.some(m => m.peer && m.peer !== c.peer)) return;
+      tagged(T_ALIVE, new Uint8Array(1), 0);
+    }, Math.max(10, Math.min(60000, alive / 4)));
+    if (aliveTimer.unref) aliveTimer.unref();   // Node: do not keep the process alive
+  }
   // Packed, when smaller; over PART bytes in parts. ok(z): is the packed form worth it?
   const packed = (z, whole, part, to) => {
     if (z.length <= PART) { tagged(whole, z, to); return; }
@@ -190,6 +204,7 @@ function relay(o) {
   c.close = () => {
     if (closed) return;
     closed = true;
+    clearInterval(aliveTimer);
     try { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'leave' })); ws.close(); } catch { /* already closed */ }
   };
   return c;
@@ -430,7 +445,7 @@ function connectDirect(o) {
 
 
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 
 function connect(o) {

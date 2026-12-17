@@ -40,8 +40,5 @@ npm test
 
 ## Open
 
-- A room where every pair is linked directly passes nothing over the relay and is closed after 15 minutes
-  (BlindSwitch `rooms.idle`, `closed` with code `idle`). Fix idea: a small sign of life over the relay, e.g. every
-  5 minutes while no message went through it; it needs a new version and a test.
 - Not tested between real devices yet, only browser windows on one machine.
 - The README shows two Mermaid diagrams; GitHub adds zoom buttons to them (BlindSwitch uses a hand-drawn SVG instead).

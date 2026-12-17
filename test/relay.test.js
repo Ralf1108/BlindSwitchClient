@@ -84,3 +84,34 @@ test('relay: pack: false sends everything as it is', async () => {
   assert.ok(srv.stats().bytes - before > 2500, 'not packed');
   a.close(); b.close();
 });
+
+test('relay: a sign of life keeps a quiet room open on the relay, receivers drop it', async () => {
+  const { a, b, got, srv } = await pair({ alive: 40 });
+  const before = srv.stats().frames;
+  await sleep(200);
+  assert.ok(srv.stats().frames - before >= 2, 'quiet room: signs of life went over the relay');
+  assert.deepEqual(got.a, []); assert.deepEqual(got.b, []);
+  a.close(); b.close();
+});
+
+test('relay: no sign of life while messages flow, alone, or with alive: 0', async () => {
+  const busy = await pair({ alive: 60 });
+  const t = setInterval(() => busy.a.send({ t: 1 }), 10);
+  await sleep(200); clearInterval(t);
+  assert.ok(busy.got.b.every(([k, d]) => k === 'msg' && d.t === 1));
+  // b only received: it sends signs of life, a does not need to
+  const off = await pair({ alive: 0 });
+  const before = off.srv.stats().frames;
+  await sleep(100);
+  assert.equal(off.srv.stats().frames - before, 0, 'alive: 0 sends nothing');
+  busy.a.close(); busy.b.close(); off.a.close(); off.b.close();
+
+  const srv = fakeServer(), saved = globalThis.WebSocket; globalThis.WebSocket = srv.WS;
+  const solo = relayConnect({ url: 'ws://x', room: 'r', alive: 20 });
+  globalThis.WebSocket = saved;
+  await sleep(30);
+  const f0 = srv.stats().frames;
+  await sleep(120);
+  assert.equal(srv.stats().frames - f0, 0, 'alone in the room: nothing to keep alive');
+  solo.close();
+});

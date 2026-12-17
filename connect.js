@@ -12,7 +12,7 @@
 import { connect as relay, roomId, sha256, checkProof, solveProof } from './relay.js';
 import { connectDirect, STUN } from './direct.js';
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 export { roomId, sha256, checkProof, solveProof, STUN, relay, connectDirect };
 
 export function connect(o) {

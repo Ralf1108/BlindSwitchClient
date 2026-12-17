@@ -152,7 +152,7 @@ statistics a direct link counts as not `lan`.
 | `full` | the room has 8 members | another room |
 | `busy`, `rate-limited` | the relay or this address opened too many rooms or attempts | wait a minute |
 | `banned` | this address is banned for a while; the message says until when | wait |
-| `idle` | nothing went through the relay for 15 minutes (see [Limits](#limits)) | connect again |
+| `idle` | nothing went through the relay for 15 minutes (see [Limits](#limits)); since 1.5.0 only when signs of life are off (`alive: 0`) | connect again |
 | `expired` | the room is older than 12 hours | connect again: the room is created anew |
 | `restart` | the relay restarts (an update) | connect again after a moment |
 | `proof-of-work`, `protocol` | a bug in the client | report it |
@@ -180,7 +180,8 @@ On the relay every message costs: delay, the relay's data limits, and traffic on
   go in parts of 16 000 characters (option `part`).
 
 All members of a room must use the same format: 1.4.0 adds a tag byte to binary messages on the relay, so it does not
-meet 1.3.0 or older in one room (make the version part of the room name).
+meet 1.3.0 or older in one room (make the version part of the room name). 1.5.0 meets 1.4.x: its sign of life is a tag
+that 1.4.x drops.
 
 ### Your own relay client
 
@@ -199,6 +200,7 @@ meet 1.3.0 or older in one room (make the version part of the room name).
 | `connect` | `relay.js` | another relay connection with the same interface (tests) |
 | `pack` | `true` | `false`: never pack on the relay |
 | `packMin` | `90` | messages shorter than this (characters or bytes) are not packed |
+| `alive` | `240000` | ms without anything sent over the relay after which a 6-byte sign of life goes to the room, so the relay does not close it while all partners talk directly; `0`: never |
 | `part` | `16000` | over a direct link, longer text messages go in parts of this many characters |
 
 ### Troubleshooting with `info(peer)`
@@ -278,10 +280,9 @@ has on the internet. They see the device's public IP address, nothing else; no g
   simply stays on the relay (stage 3). The price: on the relay, a lost packet delays the ones after it a little (TCP),
   which TURN over UDP would not.
 - **A room closes after 15 minutes without traffic through the relay** (BlindSwitch `rooms.idle`; `closed` with code
-  `idle`). When every member is linked directly, nothing goes through the relay, so the room closes after 15 minutes and
-  the game ends although the direct links still work. The game cannot avoid it today (once a link is direct, `send`
-  uses it): connect again on `idle`. A fix belongs in the library (a small sign of life over the relay). Rooms also
-  end after 12 hours (`expired`).
+  `idle`). When every member is linked directly, nothing else goes through the relay, so since 1.5.0 each member sends
+  a sign of life over it after 4 minutes of silence there (option `alive`). Rooms still end after 12 hours
+  (`expired`).
 - **The relay's limits** apply to everything that goes through it (BlindSwitch defaults):
   - 16 kB per message (packing and parts handle that, see above), 8 members per room;
   - per member 600 messages a second and 64 kB a second, counted as delivered: a message to everybody in a room of
@@ -308,6 +309,7 @@ npm test     # node --test, no browser and no relay needed
 
 | Version | Change |
 |---|---|
+| 1.5.0 | Sign of life over the relay (option `alive`, default 4 minutes): a room where all partners talk directly is no longer closed after 15 minutes. Wire format compatible with 1.4.x (a new tag that 1.4.x drops) |
 | 1.4.0 | Packing on the relay (Deflate, parts over 15 kB, options `pack` and `packMin`); text and binary keep their order; `num` from the relay. Changes the wire format: binary messages carry a tag byte |
 | 1.3.0 | `blindswitch.classic.js` for pages without modules; long messages in parts over a direct link; `num` and other relay fields show through |
 | 1.2.0 | `info(peer)` for troubleshooting: candidates by type, the pair in use, why a link fell back |
