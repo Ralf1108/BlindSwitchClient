@@ -128,10 +128,10 @@ statistics a direct link counts as not `lan`.
 | `restart` | the relay restarts (an update) | connect again after a moment |
 | `proof-of-work`, `protocol` | a bug in the client | report it |
 
-#### Without ES modules: `blindswitch.classic.js`
+#### Without ES modules: `blindswitchClient.classic.js`
 
 A page that cannot use modules (for example a game that must also run from `file://`) copies the single file
-`blindswitch.classic.js` and loads it with a plain `<script>`. It sets `window.BlindSwitch` with the same functions:
+`blindswitchClient.classic.js` and loads it with a plain `<script>`. It sets `window.BlindSwitch` with the same functions:
 `BlindSwitch.connect(o)`, `BlindSwitch.connectDirect(o)`, `BlindSwitch.roomId(…)`, `BlindSwitch.STUN`, `BlindSwitch.VERSION`.
 The file is generated from the three modules (`npm run classic`); `npm test` fails if it is out of date.
 
@@ -282,7 +282,7 @@ npm test     # node --test, no browser and no relay needed
 |---|---|
 | 1.5.0 | Sign of life over the relay (option `alive`, default 4 minutes): a room where all partners talk directly is no longer closed after 15 minutes. Wire format compatible with 1.4.x (a new tag that 1.4.x drops) |
 | 1.4.0 | Packing on the relay (Deflate, parts over 15 kB, options `pack` and `packMin`); text and binary keep their order; `num` from the relay. Changes the wire format: binary messages carry a tag byte |
-| 1.3.0 | `blindswitch.classic.js` for pages without modules; long messages in parts over a direct link; `num` and other relay fields show through |
+| 1.3.0 | `blindswitchClient.classic.js` for pages without modules; long messages in parts over a direct link; `num` and other relay fields show through |
 | 1.2.0 | `info(peer)` for troubleshooting: candidates by type, the pair in use, why a link fell back |
 | 1.1.0 | `lan(peer)` and `paths().lan`: tell stage 1 (same network) from stage 2 (over the internet) |
 | 1.0.0 | First version: facade `connect()`, relay client, direct WebRTC links with fallback |

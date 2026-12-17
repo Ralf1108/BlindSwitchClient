@@ -1,14 +1,14 @@
-// The classic script (blindswitch.classic.js) works like the modules: load it the way a page would and connect.
+// The classic script (blindswitchClient.classic.js) works like the modules: load it the way a page would and connect.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { VERSION } from '../connect.js';
 
-test('blindswitch.classic.js sets BlindSwitch with the same functions and version', () => {
+test('blindswitchClient.classic.js sets BlindSwitch with the same functions and version', () => {
   const g = { TextEncoder, setTimeout, clearTimeout, console };
   g.globalThis = g;
-  vm.runInNewContext(fs.readFileSync(new URL('../blindswitch.classic.js', import.meta.url), 'utf8'), g);
+  vm.runInNewContext(fs.readFileSync(new URL('../blindswitchClient.classic.js', import.meta.url), 'utf8'), g);
   const B = g.BlindSwitch;
   assert.equal(B.VERSION, VERSION);
   for (const k of ['connect', 'relay', 'connectDirect', 'roomId', 'sha256', 'solveProof']) assert.equal(typeof B[k], 'function', k);

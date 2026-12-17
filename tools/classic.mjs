@@ -1,4 +1,4 @@
-// Builds blindswitch.classic.js: the three modules as one classic script for pages without ES modules
+// Builds blindswitchClient.classic.js: the three modules as one classic script for pages without ES modules
 // (for example games that must run from file://). Sets globalThis.BlindSwitch. Run: npm run classic
 import fs from 'node:fs';
 const here = new URL('..', import.meta.url);
@@ -14,7 +14,7 @@ ${body.replace(/^function connect\(o\) \{/m, 'function relay(o) {').replace(/^im
 g.BlindSwitch = { ${names.join(', ')} };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 `;
-const file = new URL('blindswitch.classic.js', here);
+const file = new URL('blindswitchClient.classic.js', here);
 if (process.argv.includes('--check')) {   // npm test: the committed file must match the modules
-  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== out) { console.error('blindswitch.classic.js is out of date: run npm run classic'); process.exit(1); }
-} else { fs.writeFileSync(file, out); console.log('blindswitch.classic.js', out.length, 'bytes'); }
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== out) { console.error('blindswitchClient.classic.js is out of date: run npm run classic'); process.exit(1); }
+} else { fs.writeFileSync(file, out); console.log('blindswitchClient.classic.js', out.length, 'bytes'); }
