@@ -1,0 +1,18 @@
+%% Template of docs/how-it-works.svg, the picture under "Who talks to whom" in README.md
+%% (also shown on https://ralf1108.github.io/Portfolio/). The SVG is drawn by hand after this template,
+%% dark like the portfolio page: change both together.
+flowchart LR
+    subgraph home["Same WiFi"]
+        A["Phone A<br/>game"]
+        B["Laptop B<br/>game"]
+    end
+    C["Phone C<br/>game, mobile network"]
+    R[("BlindSwitch relay")]
+    S["STUN server<br/>tells each device its public address"]
+
+    A <-->|"1 · direct, same network"| B
+    A <-->|"2 · direct over the internet"| C
+    B <-.->|"3 · via the relay, if direct is blocked"| R
+    R <-.-> C
+    A -.-|"meet and exchange addresses"| R
+    C -.-|"own public address?"| S

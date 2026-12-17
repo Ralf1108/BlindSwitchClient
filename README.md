@@ -30,40 +30,11 @@ Used by [CouchFight](https://github.com/Ralf1108/CouchFight) and [Sandbox War](h
 
 ## Who talks to whom
 
-```mermaid
-flowchart LR
-    subgraph home["Same WiFi"]
-        A["Phone A<br/>game"]
-        B["Laptop B<br/>game"]
-    end
-    C["Phone C<br/>game, mobile network"]
-    R[("BlindSwitch relay")]
-    S["STUN server<br/>tells each device its public address"]
-
-    A <-->|"1 · direct, same network"| B
-    A <-->|"2 · direct over the internet"| C
-    B <-.->|"3 · via the relay, if direct is blocked"| R
-    R <-.-> C
-    A -.-|"meet and exchange addresses"| R
-    C -.-|"own public address?"| S
-```
+<a href="docs/how-it-works.svg"><img src="docs/how-it-works.svg" width="720" alt="Phone A and laptop B in the same WiFi link up directly, phone C on mobile data directly over the internet; the BlindSwitch relay is the meeting point and the fallback"></a>
 
 ## What happens when a game connects
 
-```mermaid
-flowchart TD
-    start(["Game calls connect()"]) --> join["Join the room on the BlindSwitch relay"]
-    join --> flow["Messages flow via the relay right away"]
-    join --> meet["For each partner: exchange addresses via the relay"]
-    meet --> same{"Same network?"}
-    same -->|yes| s1["Stage 1: direct link in the WiFi"]
-    same -->|no| net{"Direct link over the internet possible?"}
-    net -->|yes| s2["Stage 2: direct link over the internet"]
-    net -->|no| s3["Stage 3: stay on the relay"]
-    s1 --> sw["Switch over: held-back messages go out directly,<br/>nothing lost, nothing out of order"]
-    s2 --> sw
-    sw -->|"link breaks"| s3
-```
+<a href="docs/connect-flow.svg"><img src="docs/connect-flow.svg" width="720" alt="Flowchart: the game joins the relay, messages flow via the relay at once; per partner: same network gives stage 1, else a direct link over the internet gives stage 2, else stage 3 stays on the relay; after the switch nothing is lost, and a broken link falls back to the relay"></a>
 
 ## The three stages
 

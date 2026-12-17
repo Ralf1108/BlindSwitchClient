@@ -1,0 +1,15 @@
+%% Template of docs/connect-flow.svg, the picture under "What happens when a game connects" in README.md.
+%% The README shows the SVG (dark, no zoom buttons like Mermaid on GitHub).
+%% The SVG is drawn by hand after this template: change both together.
+flowchart TD
+    start(["Game calls connect()"]) --> join["Join the room on the BlindSwitch relay"]
+    join --> flow["Messages flow via the relay right away"]
+    join --> meet["For each partner: exchange addresses via the relay"]
+    meet --> same{"Same network?"}
+    same -->|yes| s1["Stage 1: direct link in the WiFi"]
+    same -->|no| net{"Direct link over the internet possible?"}
+    net -->|yes| s2["Stage 2: direct link over the internet"]
+    net -->|no| s3["Stage 3: stay on the relay"]
+    s1 --> sw["Switch over: held-back messages go out directly,<br/>nothing lost, nothing out of order"]
+    s2 --> sw
+    sw -->|"link breaks"| s3

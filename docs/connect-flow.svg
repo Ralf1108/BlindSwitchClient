@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="720" viewBox="0 0 1000 720" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="16">
+  <title>What happens when a game connects: join the relay, exchange addresses, then a direct link in the WiFi, a direct link over the internet, or stay on the relay</title>
+  <!-- Drawn after docs/connect-flow.mmd (the template): change both together. -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8b93a5"/>
+    </marker>
+    <style>
+      .page { fill: #0f1115; }
+      .node { fill: #262b36; stroke: #4b5466; stroke-width: 1.4; }
+      .ask { fill: #181b22; stroke: #8b93a5; stroke-width: 1.4; }
+      .direct { fill: #15301f; stroke: #51cf66; stroke-width: 1.6; }
+      .relay { fill: #1a2233; stroke: #6ea8fe; stroke-width: 1.6; }
+      .text { fill: #e8eaf0; text-anchor: middle; }
+      .label { fill: #9aa1b1; font-size: 14px; text-anchor: middle; }
+      .line { fill: none; stroke: #8b93a5; stroke-width: 1.6; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect class="page" width="1000" height="720" rx="12"/>
+
+  <!-- start and join -->
+  <rect class="node" x="390" y="20" width="220" height="44" rx="22"/>
+  <text class="text" x="500" y="47">Game calls connect()</text>
+  <path class="line" d="M500 64 V98"/>
+  <rect class="node" x="320" y="100" width="360" height="44" rx="6"/>
+  <text class="text" x="500" y="127">Join the room on the BlindSwitch relay</text>
+
+  <!-- relay right away / exchange addresses -->
+  <path class="line" d="M430 144 C 400 165, 260 165, 245 186"/>
+  <rect class="relay" x="60" y="188" width="370" height="44" rx="6"/>
+  <text class="text" x="245" y="215">Messages flow via the relay right away</text>
+  <path class="line" d="M570 144 C 600 160, 690 160, 700 176"/>
+  <rect class="node" x="530" y="178" width="340" height="64" rx="6"/>
+  <text class="text" x="700" y="205">For each partner: exchange</text>
+  <text class="text" x="700" y="227">addresses via the relay</text>
+
+  <!-- same network? -->
+  <path class="line" d="M700 242 V268"/>
+  <polygon class="ask" points="700,270 800,310 700,350 600,310"/>
+  <text class="text" x="700" y="315">Same network?</text>
+
+  <!-- yes: stage 1 -->
+  <path class="line" d="M600 310 C 480 310, 430 340, 430 394"/>
+  <text class="label" x="510" y="300">yes</text>
+  <rect class="direct" x="280" y="396" width="300" height="44" rx="6"/>
+  <text class="text" x="430" y="423">Stage 1: direct link in the WiFi</text>
+
+  <!-- no: internet possible? -->
+  <path class="line" d="M800 310 C 840 310, 840 330, 840 356"/>
+  <text class="label" x="852" y="302">no</text>
+  <polygon class="ask" points="840,358 980,412 840,466 700,412"/>
+  <text class="text" x="840" y="407">Direct link over the</text>
+  <text class="text" x="840" y="428">internet possible?</text>
+
+  <!-- yes: stage 2 -->
+  <path class="line" d="M760 450 C 720 480, 680 485, 660 504"/>
+  <text class="label" x="750" y="494">yes</text>
+  <rect class="direct" x="500" y="506" width="320" height="44" rx="6"/>
+  <text class="text" x="660" y="533">Stage 2: direct link over the internet</text>
+
+  <!-- no: stage 3 -->
+  <path class="line" d="M880 451 C 900 500, 880 580, 870 624"/>
+  <text class="label" x="910" y="540">no</text>
+  <rect class="relay" x="750" y="626" width="230" height="48" rx="6"/>
+  <text class="text" x="865" y="655">Stage 3: stay on the relay</text>
+
+  <!-- switch over -->
+  <path class="line" d="M430 440 V616"/>
+  <path class="line" d="M620 550 C 600 580, 560 590, 545 616"/>
+  <rect class="node" x="210" y="618" width="440" height="64" rx="6"/>
+  <text class="text" x="430" y="645">Switch over: held-back messages go out directly,</text>
+  <text class="text" x="430" y="667">nothing lost, nothing out of order</text>
+
+  <!-- link breaks -->
+  <path class="line" d="M650 650 H748"/>
+  <text class="label" x="699" y="640">link breaks</text>
+</svg>

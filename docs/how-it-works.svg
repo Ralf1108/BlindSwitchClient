@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 625" width="1000" height="625" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+  <defs>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#51cf66"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#6ea8fe"/>
+    </marker>
+    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#9aa1b1"/>
+    </marker>
+    <g id="dev">
+      <rect width="200" height="110" rx="12" fill="#1c2029" stroke="#343b49" stroke-width="2"/>
+      <path d="M0 12a12 12 0 0 1 12-12h176a12 12 0 0 1 12 12v16H0z" fill="#262b36"/>
+      <circle cx="16" cy="14" r="5" fill="#ff6b6b"/><circle cx="32" cy="14" r="5" fill="#f5c451"/><circle cx="48" cy="14" r="5" fill="#51cf66"/>
+    </g>
+  </defs>
+  <rect width="1000" height="625" fill="#0f1115"/>
+
+  <text x="40" y="58" fill="#e8eaf0" font-size="28" font-weight="700">connect() picks the best way</text>
+  <text x="40" y="90" fill="#9aa1b1" font-size="17">direct where possible · relay where not · nothing lost when switching</text>
+
+  <!-- same WiFi -->
+  <rect x="40" y="125" width="520" height="200" rx="16" fill="none" stroke="#343b49" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="60" y="152" fill="#9aa1b1" font-size="15">same WiFi</text>
+  <use href="#dev" x="60" y="175"/>
+  <text x="160" y="235" fill="#e8eaf0" font-size="20" font-weight="600" text-anchor="middle">Phone A</text>
+  <text x="160" y="262" fill="#9aa1b1" font-size="15" text-anchor="middle">game</text>
+  <use href="#dev" x="340" y="175"/>
+  <text x="440" y="235" fill="#e8eaf0" font-size="20" font-weight="600" text-anchor="middle">Laptop B</text>
+  <text x="440" y="262" fill="#9aa1b1" font-size="15" text-anchor="middle">game</text>
+  <line x1="266" y1="230" x2="334" y2="230" stroke="#51cf66" stroke-width="4" marker-start="url(#g)" marker-end="url(#g)"/>
+  <text x="300" y="306" fill="#69db7c" font-size="16" font-weight="600" text-anchor="middle">① direct</text>
+
+  <!-- phone C -->
+  <use href="#dev" x="760" y="175"/>
+  <text x="860" y="235" fill="#e8eaf0" font-size="20" font-weight="600" text-anchor="middle">Phone C</text>
+  <text x="860" y="262" fill="#9aa1b1" font-size="15" text-anchor="middle">mobile network</text>
+  <path d="M480 172 C 560 110, 680 110, 760 180" fill="none" stroke="#51cf66" stroke-width="4" marker-start="url(#g)" marker-end="url(#g)"/>
+  <text x="640" y="112" fill="#69db7c" font-size="16" font-weight="600" text-anchor="middle">② direct over the internet</text>
+
+  <!-- relay -->
+  <rect x="380" y="430" width="240" height="100" rx="14" fill="#1a2233" stroke="#6ea8fe" stroke-width="2"/>
+  <text x="500" y="472" fill="#e8eaf0" font-size="22" font-weight="700" text-anchor="middle">BlindSwitch</text>
+  <text x="500" y="500" fill="#9aa1b1" font-size="15" text-anchor="middle">relay server</text>
+  <path d="M160 290 C 160 400, 260 470, 374 478" fill="none" stroke="#6ea8fe" stroke-width="3" stroke-dasharray="9 7" marker-start="url(#b)" marker-end="url(#b)"/>
+  <path d="M860 290 C 860 400, 740 470, 626 478" fill="none" stroke="#6ea8fe" stroke-width="3" stroke-dasharray="9 7" marker-start="url(#b)" marker-end="url(#b)"/>
+  <text x="500" y="562" fill="#6ea8fe" font-size="16" font-weight="600" text-anchor="middle">meeting point · ③ fallback if direct is blocked</text>
+
+  <text x="500" y="604" fill="#9aa1b1" font-size="15" text-anchor="middle">WebRTC for direct links · the relay is the meeting point and the safety net</text>
+</svg>
