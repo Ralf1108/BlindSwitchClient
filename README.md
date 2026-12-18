@@ -348,8 +348,7 @@ runs all tests on every push and pull request.
 
 | Version | Change |
 |---|---|
-| 1.7.0 | Encryption: new sending keys also when a member joins (who joins cannot open what was sent before); the names travel under the ECDH pair keys instead of in the hello sealed with the room key, so they have forward secrecy too. Changes the wire format with a password, and the room id: 1.6.0 and 1.7.0 do not meet. Without a password nothing changes |
-| 1.6.0 | End-to-end encryption with the option `password` (`secure.js`): sealed names and data, keys per connection, new keys when a member leaves, safety code; `status('proof', bits)`. Without a password the wire format is that of 1.5.0; with one it is new (and so is the room id) |
+| 1.6.0 | End-to-end encryption with the option `password` (`secure.js`): sealed data, keys per connection, names under the ECDH pair keys, new keys when a member leaves or joins, safety code; `status('proof', bits)`. Without a password the wire format is that of 1.5.0; with one it is new (and so is the room id) |
 | 1.5.0 | Sign of life over the relay (option `alive`, default 4 minutes): a room where all partners talk directly is no longer closed after 15 minutes. Wire format compatible with 1.4.x (a new tag that 1.4.x drops) |
 | 1.4.0 | Packing on the relay (Deflate, parts over 15 kB, options `pack` and `packMin`); text and binary keep their order; `num` from the relay. Changes the wire format: binary messages carry a tag byte |
 | 1.3.0 | `blindswitchClient.classic.js` for pages without modules; long messages in parts over a direct link; `num` and other relay fields show through |

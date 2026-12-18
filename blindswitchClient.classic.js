@@ -466,7 +466,7 @@ const { connectSecure, roomSecrets, cleanRoomName, ROUNDS } = (() => {
 
 
 const ROUNDS = 600000;              // OWASP recommendation for PBKDF2-SHA256; every guess costs twice that
-const LABEL = 'BlindSwitchClient secure v2';   // v1 (1.6.0): names in the hello, no new keys on joining
+const LABEL = 'BlindSwitchClient secure v1';
 const NONCE = 12, OVERHEAD = NONCE + 16, SEQ = 8, HEAD = 20;
 const HS = 1, MSG = 2, BIN = 3, ZMSG = 4, ZBIN = 5, PART = 6, PART_SIZE = 15000, MAX_PARTS = 64;
 const DIRECT = 1n << 63n;
@@ -941,7 +941,7 @@ return { connectSecure, roomSecrets, cleanRoomName, ROUNDS };
 
 
 
-const VERSION = '1.7.0';
+const VERSION = '1.6.0';
 
 
 function connect(o) {

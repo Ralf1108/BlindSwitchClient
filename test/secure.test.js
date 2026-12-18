@@ -126,7 +126,7 @@ async function handMade(relay, password) {
         await hs({ s: 'hello', name: 'Eve', pub: b64(mine.pub), know: [...others.values()].map(o => o.sess) });
       }
       const o = others.get(from);
-      if (!o.keyed && Array.isArray(d.know) && d.know.includes(sessionHex)) {   // our own sending key (and name, from 1.7.0)
+      if (!o.keyed && Array.isArray(d.know) && d.know.includes(sessionHex)) {   // our own sending key, then the name
         o.keyed = true;
         const name = new TextEncoder().encode('Eve'), raw = new Uint8Array(32 + name.length);
         raw.set(mine.send.raw); raw.set(name, 32);
