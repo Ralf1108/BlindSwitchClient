@@ -9,10 +9,12 @@
 //   room key = HKDF(secret, "packets"): AES-256-GCM, seals only the handshake below
 //   pair salt= HKDF(secret, "pair salt"): salt of the ECDH pair keys, so they need the password as well
 // Every connection makes a fresh ECDH key pair (P-256), a random session (8 bytes) and a random sending key. Handshake,
-// sealed with the room key: hello {s:'hello', name, pub, know} introduces a player, its real name and public key; with
-// it both sides derive a pair key (ECDH + HKDF) and hand over their sending key {s:'key', box}. All game data is sealed
-// with the sender's sending key: forward secrecy, a recording stays closed even when the password becomes known later.
-// When a member leaves, everybody makes a new sending key (who left cannot read on).
+// sealed with the room key: hello {s:'hello', pub, know} introduces a player's public key; with it both sides derive a
+// pair key (ECDH + HKDF) and hand over their sending key and their real name {s:'key', box} (box: the pair key seals the
+// 32 bytes of the key, then the name). All game data is sealed with the sender's sending key. Forward secrecy: the
+// sending keys and names only travel under pair keys, so a recording stays closed even when the password becomes known
+// later. When a member leaves or joins, everybody makes a new sending key: who left cannot read on, and who joins
+// cannot open what was sent before (a recording the relay kept).
 //
 // A member shows up in `members` only once its key and ours are exchanged, so the game can send to it right away.
 // Safety code: 12 digits made in a round of commit and reveal (like ZRTP). The same code for everybody means that nobody
@@ -30,7 +32,7 @@
 import { deflate, inflate, canPack } from './relay.js';
 
 export const ROUNDS = 600000;              // OWASP recommendation for PBKDF2-SHA256; every guess costs twice that
-const LABEL = 'BlindSwitchClient secure v1';
+const LABEL = 'BlindSwitchClient secure v2';   // v1 (1.6.0): names in the hello, no new keys on joining
 const NONCE = 12, OVERHEAD = NONCE + 16, SEQ = 8, HEAD = 20;
 const HS = 1, MSG = 2, BIN = 3, ZMSG = 4, ZBIN = 5, PART = 6, PART_SIZE = 15000, MAX_PARTS = 64;
 const DIRECT = 1n << 63n;
@@ -93,7 +95,7 @@ export function roomSecrets(room, password, rounds = ROUNDS) {
 }
 
 const importAes = raw => subtle().importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
-/** A new random sending key (made again whenever a member leaves). */
+/** A new random sending key (made again whenever a member leaves or joins). */
 export async function sendingKey() { const raw = random(32); return { raw, cipher: new Cipher(await importAes(raw)) }; }
 /** The keys of one connection: ECDH key pair (the private key cannot be exported) and a sending key. */
 export async function sessionKeys() {
@@ -138,7 +140,7 @@ export async function safetyCode(epoch, round, numbers) {
 // direct links) with the same interface. Result: like connect(), plus safetyCode, room (cleaned name), ready(peer),
 // and the counters rejected (could not be opened) and replayed (opened but old, sent again or from an unknown session).
 export function connectSecure(o, base) {
-  const name = String(o.name || 'Player').trim().slice(0, 32) || 'Player';
+  const name = String(o.name || 'Player').trim().slice(0, 32) || 'Player', nameBytes = enc.encode(name);
   const pack = o.pack !== false && canPack, packMin = o.packMin || 90;
   let partId = 0; const parts = {};
   const session = random(SEQ), sessionHex = hex(session);
@@ -217,7 +219,9 @@ export function connectSecure(o, base) {
     v.setUint32(0, to || 0); full.set(session, 4); v.setBigUint64(12, BigInt(++seq)); full.set(body, HEAD);
     inTurn(secrets.cipher.seal(full, context('h', inner.peer)).then(s => { const out = new Uint8Array(1 + s.length); out[0] = HS; out.set(s, 1); return out; }), to);
   }
-  const sendHello = to => sendHandshake(to, { s: 'hello', name, pub: b64(keys.pub), know: [...senders.values()].map(s => s.session) });
+  const sendHello = to => sendHandshake(to, { s: 'hello', pub: b64(keys.pub), know: [...senders.values()].map(s => s.session) });
+  // What a key message carries, sealed with the pair key: the sending key, then the name.
+  const keyAndName = raw => { const out = new Uint8Array(32 + nameBytes.length); out.set(raw); out.set(nameBytes, 32); return out; };
 
   // ---------- members ----------
   function receiveMembers(list, h) {
@@ -227,7 +231,8 @@ export function connectSecure(o, base) {
     // A session that left never counts again on this connection: the relay cannot list it once more and play it back.
     for (const [peer, s] of senders) if (!now.has(peer)) { gone.add(s.session); senders.delete(peer); }
     for (const [peer, s] of senders) offerKey(peer, s);
-    if ([...before].some(p => !now.has(p))) rekey();         // who left cannot read on
+    // Who left cannot read on; who joins cannot open what was sent before (not on our own first list: our key is new).
+    if ([...before].some(p => !now.has(p)) || (before.size && list.some(m => !before.has(m.peer)))) rekey();
     if (list.some(m => !before.has(m.peer))) sendHello();    // somebody new: introduce ourselves
     update();
   }
@@ -250,21 +255,22 @@ export function connectSecure(o, base) {
     update();
   }
   async function sendKey(peer, s) {
+    await rekeying;                                          // a member that just joined gets the key made for it
     let raw, box;
     do {                                                     // a rekey meanwhile: seal the new one
       raw = keys.send.raw;
-      box = await s.pair.seal(raw, context('k', fromHex(sessionHex), fromHex(s.session)));
+      box = await s.pair.seal(keyAndName(raw), context('k', fromHex(sessionHex), fromHex(s.session)));
       if (closed || senders.get(peer) !== s) return;
     } while (raw !== keys.send.raw);
     sendHandshake(peer, { s: 'key', box: b64(box) });
   }
-  // A new sending key for those who stay; the key messages go out before anything sealed with it.
+  // A new sending key for those in the room; the key messages go out before anything sealed with it.
   function rekey() {
     rekeying = rekeying.then(async () => {
       if (closed) return;
       const fresh = await sendingKey();
       const targets = [...senders].filter(([, s]) => s.keyed);
-      const boxes = await Promise.all(targets.map(([, s]) => s.pair.seal(fresh.raw, context('k', fromHex(sessionHex), fromHex(s.session)))));
+      const boxes = await Promise.all(targets.map(([, s]) => s.pair.seal(keyAndName(fresh.raw), context('k', fromHex(sessionHex), fromHex(s.session)))));
       if (closed) return;
       keys.send = fresh;
       targets.forEach(([peer, s], i) => { if (senders.get(peer) === s) sendHandshake(peer, { s: 'key', box: b64(boxes[i]) }); });
@@ -366,12 +372,11 @@ export function connectSecure(o, base) {
     if (isNew) {
       let pub; try { pub = unb64(String(d.pub || '')); } catch { return; }
       if (pub.length !== 65) return;
-      s = { session: sess, seq: 0n, live: false, name: '', pub, pair: null, cipher: null, ready: false, keyed: false, fails: 0, answered: 0 };
+      s = { session: sess, seq: 0n, live: false, name: 'Player', pub, pair: null, cipher: null, ready: false, keyed: false, fails: 0, answered: 0 };
       try { s.pair = await pairCipher(keys.ecdh.privateKey, pub, secrets.pairSalt, sessionHex, sess); } catch { return; }
       if (gone.has(sess) || !isMember(from)) return;          // it left while the key was derived
     } else if (n <= s.seq) { c.replayed++; return; }
     s.seq = n;
-    s.name = String(d.name || '').trim().slice(0, 32) || 'Player';
     // Live once its hello lists our own fresh session: a recording of an older session cannot.
     s.live = Array.isArray(d.know) && d.know.includes(sessionHex);
     senders.set(from, s);
@@ -384,8 +389,10 @@ export function connectSecure(o, base) {
     const s = senders.get(from);
     if (!s || s.session !== sess || n <= s.seq) { c.replayed++; return; }
     s.seq = n;
-    const raw = await s.pair.open(unb64(String(d.box || '')), context('k', fromHex(sess), fromHex(sessionHex)));
-    s.cipher = new Cipher(await importAes(raw));
+    const plain = await s.pair.open(unb64(String(d.box || '')), context('k', fromHex(sess), fromHex(sessionHex)));
+    if (plain.length < 32) return;
+    s.cipher = new Cipher(await importAes(plain.subarray(0, 32)));
+    s.name = dec.decode(plain.subarray(32)).trim().slice(0, 32) || 'Player';
     s.fails = 0;
     checkReady(s);
   }

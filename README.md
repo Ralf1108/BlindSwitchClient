@@ -261,9 +261,11 @@ The interface stays the same. What changes:
   HKDF; case and spaces of the room name do not matter), `"Player"` as every name, and sealed bytes (AES-256-GCM).
 - **Keys per connection:** every connection makes a fresh ECDH key pair and a random sending key; each pair of players
   hands over its sending keys under an ECDH pair key. A recording stays closed even when the password becomes known
-  later (forward secrecy). When a member leaves, everybody makes a new sending key: who left cannot read on.
+  later (forward secrecy). When a member leaves or joins, everybody makes a new sending key: who left cannot read on,
+  and who joins cannot open what was sent before, not even from a recording the relay kept.
 - **Members** show up in `members` once the keys are exchanged both ways (a moment after the relay lists them), so data
-  sent to them right away can be read. Their names come from their own (sealed) hello.
+  sent to them right away can be read. Their names travel with the sending keys, under the ECDH pair keys: like the
+  data, a recording does not give them away even when the password becomes known later.
 - **Replays:** every sender counts what it sends; old, repeated or changed data is dropped (`c.replayed`, `c.rejected`).
 - **Safety code** (`c.safetyCode`, callback `safety`): 12 digits made in a round of commit and reveal (like ZRTP). If
   somebody who knows room name and password (a relay that guessed a weak one) puts its own keys in between, the
@@ -346,6 +348,7 @@ runs all tests on every push and pull request.
 
 | Version | Change |
 |---|---|
+| 1.7.0 | Encryption: new sending keys also when a member joins (who joins cannot open what was sent before); the names travel under the ECDH pair keys instead of in the hello sealed with the room key, so they have forward secrecy too. Changes the wire format with a password, and the room id: 1.6.0 and 1.7.0 do not meet. Without a password nothing changes |
 | 1.6.0 | End-to-end encryption with the option `password` (`secure.js`): sealed names and data, keys per connection, new keys when a member leaves, safety code; `status('proof', bits)`. Without a password the wire format is that of 1.5.0; with one it is new (and so is the room id) |
 | 1.5.0 | Sign of life over the relay (option `alive`, default 4 minutes): a room where all partners talk directly is no longer closed after 15 minutes. Wire format compatible with 1.4.x (a new tag that 1.4.x drops) |
 | 1.4.0 | Packing on the relay (Deflate, parts over 15 kB, options `pack` and `packMin`); text and binary keep their order; `num` from the relay. Changes the wire format: binary messages carry a tag byte |

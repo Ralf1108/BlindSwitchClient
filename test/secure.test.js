@@ -22,6 +22,9 @@ function player(relay, name, extra = {}) {
   return p;
 }
 const seen = (p, n) => until(() => p.c.members.length === n);
+const hex = b => Array.from(b, v => v.toString(16).padStart(2, '0')).join('');
+const fromHex = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
+const b64 = b => Buffer.from(b).toString('base64'), unb64 = t => new Uint8Array(Buffer.from(t, 'base64'));
 
 test('names stay sealed, data arrives in order, one safety code', async () => {
   const relay = makeRelay();
@@ -99,6 +102,92 @@ test('who left cannot read on: new sending keys', async () => {
   const ok = await until(() => a.c.safetyCode && a.c.safetyCode === b.c.safetyCode && a.c.safetyCode !== code3);
   assert.ok(ok, `a new code for the two (${code3} / ${a.c.safetyCode} / ${b.c.safetyCode} / ${a.codes} / ${b.codes})`);
   a.c.close(); b.c.close(); e.c.close();
+});
+
+// A member made by hand from the parts of secure.js: it takes part in the handshake like a player and keeps the sending
+// keys it is given, so a test can try them on a recording (a real player never hands them out).
+async function handMade(relay, password) {
+  const secrets = await roomSecrets('Lan Party', password, ROUNDS), mine = await sessionKeys();
+  const session = globalThis.crypto.getRandomValues(new Uint8Array(8)), sessionHex = hex(session);
+  const others = new Map(), keys = new Map(); let seq = 0;
+  const hs = async (data, to = 0) => {
+    const body = new TextEncoder().encode(JSON.stringify(data)), full = new Uint8Array(20 + body.length), v = new DataView(full.buffer);
+    v.setUint32(0, to); full.set(session, 4); v.setBigUint64(12, BigInt(++seq)); full.set(body, 20);
+    const sealed = await secrets.cipher.seal(full, context('h', m.peer)), out = new Uint8Array(1 + sealed.length);
+    out[0] = 1; out.set(sealed, 1); m.sendBin(out, to);
+  };
+  const m = relay.connect({ room: secrets.roomId, bin: async (from, bytes) => {
+    if (bytes[0] !== 1) return;
+    let plain; try { plain = await secrets.cipher.open(bytes.subarray(1), context('h', from)); } catch { return; }
+    const sess = hex(plain.subarray(4, 12)), d = JSON.parse(new TextDecoder().decode(plain.subarray(20)));
+    if (d.s === 'hello') {
+      if (!others.has(from)) {
+        others.set(from, { sess, pair: await pairCipher(mine.ecdh.privateKey, unb64(d.pub), secrets.pairSalt, sessionHex, sess) });
+        await hs({ s: 'hello', name: 'Eve', pub: b64(mine.pub), know: [...others.values()].map(o => o.sess) });
+      }
+      const o = others.get(from);
+      if (!o.keyed && Array.isArray(d.know) && d.know.includes(sessionHex)) {   // our own sending key (and name, from 1.7.0)
+        o.keyed = true;
+        const name = new TextEncoder().encode('Eve'), raw = new Uint8Array(32 + name.length);
+        raw.set(mine.send.raw); raw.set(name, 32);
+        await hs({ s: 'key', box: b64(await o.pair.seal(raw, context('k', session, fromHex(o.sess)))) }, from);
+      }
+    } else if (d.s === 'key' && others.has(from)) {
+      const o = others.get(from);
+      const raw = await o.pair.open(unb64(d.box), context('k', fromHex(o.sess), session));
+      keys.set(from, [...(keys.get(from) || []), new Cipher(await globalThis.crypto.subtle.importKey('raw', raw.subarray(0, 32), 'AES-GCM', false, ['decrypt']))]);
+    }
+  } });
+  return { m, keys, close: () => m.close() };
+}
+// Opens recorded data (tag 2, unpacked) of `from` with a key: the JSON, or null.
+async function openRecorded(cipher, from, w) {
+  const iv = new Uint8Array(12); iv[0] = 1; iv.set(w.subarray(1, 9), 4);
+  try { return JSON.parse(new TextDecoder().decode(await cipher.openAt(iv, w.subarray(9), context('m', from, 0)))); } catch { return null; }
+}
+
+test('who joins later cannot read what was sent before: new sending keys', async () => {
+  const relay = makeRelay();
+  const a = player(relay, 'Alice'), b = player(relay, 'Bob');
+  assert.ok(await seen(a, 2) && await seen(b, 2));
+  const from = relay.wire.length;
+  for (let i = 0; i < 4; i++) a.c.send({ i });               // the relay records this
+  assert.ok(await until(() => b.got.length === 4));
+  const recorded = relay.wire.slice(from).filter(w => w[0] === 2);
+  assert.equal(recorded.length, 4);
+  const e = await handMade(relay, 'pw-1');                  // Eve joins later and gets Alice's sending key
+  assert.ok(await seen(a, 3), 'Alice takes Eve in');
+  assert.ok(await until(() => e.keys.has(a.c.peer)), 'Eve got a key from Alice');
+  a.c.send({ i: 9 });
+  await sleep(100);
+  const now = relay.wire.slice(-8).filter(w => w[0] === 2).pop();
+  const keysOfAlice = e.keys.get(a.c.peer);
+  assert.deepEqual(await openRecorded(keysOfAlice.at(-1), a.c.peer, now), { i: 9 }, 'Eve reads what comes after');
+  for (const k of keysOfAlice) for (const w of recorded) assert.equal(await openRecorded(k, a.c.peer, w), null, 'Eve cannot open the recording');
+  assert.ok(await until(() => b.got.length === 5), 'Bob still gets everything');
+  a.c.close(); b.c.close(); e.close();
+});
+
+test('player names travel only under the pair keys (forward secrecy for names too)', async () => {
+  const relay = makeRelay();
+  const a = player(relay, 'Alice'), b = player(relay, 'Bob');
+  assert.ok(await seen(a, 2) && await seen(b, 2));
+  assert.deepEqual(a.members, ['Alice', 'Bob']);
+  // Somebody who recorded everything and later learns name and password opens every handshake message:
+  const { cipher } = await roomSecrets('Lan Party', 'pw-1', ROUNDS);
+  let opened = 0;
+  for (const w of relay.wire.filter(x => x[0] === 1)) {
+    for (const peer of [a.c.peer, b.c.peer]) {
+      try {
+        const plain = await cipher.open(w.subarray(1), context('h', peer));
+        const text = new TextDecoder().decode(plain.subarray(20));
+        opened++;
+        assert.ok(!/Alice|Bob/.test(text), 'no name in a handshake: ' + text);
+      } catch (err) { if (err.code === 'ERR_ASSERTION') throw err; }
+    }
+  }
+  assert.ok(opened > 4, 'the handshake messages open with the password');
+  a.c.close(); b.c.close();
 });
 
 // ---------- a relay that knows name and password and sits in between ----------

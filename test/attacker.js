@@ -45,7 +45,7 @@ export async function makeAttacker({ room = 'Lan Party', password, rounds, keyRo
         const ad = context('k', fromHex(sender.session), fromHex(target.session));
         const raw = await (await pairCipher(M.ecdh.privateKey, sender.pub, secrets.pairSalt, sender.session, target.session)).open(unb64(u.data.box), ad);
         if (!keys.has(from)) stats.stolen++;
-        keys.set(from, new Cipher(await globalThis.crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt'])));
+        keys.set(from, new Cipher(await globalThis.crypto.subtle.importKey('raw', raw.subarray(0, 32), 'AES-GCM', false, ['decrypt'])));   // then the name
         u.data.box = b64(await (await pairCipher(M.ecdh.privateKey, target.pub, secrets.pairSalt, target.session, sender.session)).seal(raw, ad));
       } else if (u.data.s === 'commit' || u.data.s === 'reveal') return rounds ? null : b;
       else return b;
