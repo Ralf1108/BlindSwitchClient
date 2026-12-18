@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="970" height="460" viewBox="0 0 970 460" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15">
+  <title>Encryption with BlindSwitchClient: the browsers seal everything with keys that never leave them; the BlindSwitch relay only passes sealed data on</title>
+  <!-- Drawn after docs/encryption.mmd (the template): change both together. The same picture as BlindSwitch's "How it works", with encryption. -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8b93a5"/>
+    </marker>
+    <style>
+      .page { fill: #0f1115; }
+      .group { fill: #181b22; stroke: #343b49; stroke-width: 1.2; }
+      .relay { fill: #2b2311; stroke: #f5a524; stroke-width: 1.4; }
+      .node { fill: #262b36; stroke: #4b5466; stroke-width: 1.2; }
+      .crypt { fill: #15301f; stroke: #51cf66; stroke-width: 1.2; }
+      .title { font-weight: 600; fill: #e8eaf0; }
+      .text { fill: #e8eaf0; text-anchor: middle; }
+      .small { fill: #9aa1b1; font-size: 13px; text-anchor: middle; }
+      .label { fill: #b7bdc9; font-size: 13px; text-anchor: middle; }
+      .line { fill: none; stroke: #8b93a5; stroke-width: 1.6; }
+      .dashed { stroke-dasharray: 6 5; }
+      .bg { fill: #0f1115; }
+    </style>
+  </defs>
+
+  <rect class="page" x="0" y="0" width="970" height="460" rx="12"/>
+
+  <!-- Alice -->
+  <rect class="group" x="20" y="130" width="230" height="200" rx="10"/>
+  <text class="title" x="36" y="156">Browser of Alice</text>
+  <rect class="node" x="45" y="172" width="180" height="44" rx="6"/>
+  <text class="text" x="135" y="199">game / emulator</text>
+  <rect class="crypt" x="45" y="252" width="180" height="58" rx="6"/>
+  <text class="text" x="135" y="276">encrypts 🔒</text>
+  <text class="small" x="135" y="296">BlindSwitchClient, keys stay here</text>
+  <path class="line" d="M135 216 L135 250" marker-end="url(#arrow)"/>
+
+  <!-- BlindSwitch -->
+  <rect class="relay" x="400" y="70" width="250" height="330" rx="10"/>
+  <text class="title" x="416" y="96">BlindSwitch (relay server)</text>
+  <rect class="node" x="425" y="118" width="200" height="58" rx="6"/>
+  <text class="text" x="525" y="142">room 3f9a…</text>
+  <text class="small" x="525" y="162">(from name + password)</text>
+  <rect class="node" x="425" y="300" width="200" height="58" rx="6"/>
+  <text class="text" x="525" y="324">sees only</text>
+  <text class="small" x="525" y="344">“Player” and sealed bytes</text>
+
+  <!-- Bob -->
+  <rect class="group" x="740" y="20" width="210" height="190" rx="10"/>
+  <text class="title" x="756" y="46">Browser of Bob</text>
+  <rect class="crypt" x="765" y="62" width="160" height="44" rx="6"/>
+  <text class="text" x="845" y="89">decrypts 🔓</text>
+  <rect class="node" x="765" y="142" width="160" height="44" rx="6"/>
+  <text class="text" x="845" y="169">game / emulator</text>
+  <path class="line" d="M845 106 L845 140" marker-end="url(#arrow)"/>
+
+  <!-- Carol -->
+  <rect class="group" x="740" y="250" width="210" height="190" rx="10"/>
+  <text class="title" x="756" y="276">Browser of Carol</text>
+  <rect class="crypt" x="765" y="292" width="160" height="44" rx="6"/>
+  <text class="text" x="845" y="319">decrypts 🔓</text>
+  <rect class="node" x="765" y="372" width="160" height="44" rx="6"/>
+  <text class="text" x="845" y="399">game / emulator</text>
+  <path class="line" d="M845 336 L845 370" marker-end="url(#arrow)"/>
+
+  <!-- Alice to the relay -->
+  <path class="line" d="M225 268 C 320 268, 330 147, 423 147" marker-end="url(#arrow)"/>
+  <rect class="bg" x="256" y="284" width="138" height="70" rx="4"/>
+  <text class="label" x="325" y="300">WebSocket /v1:</text>
+  <text class="label" x="325" y="316">packets, messages,</text>
+  <text class="label" x="325" y="332">Ethernet frames</text>
+  <text class="label" x="325" y="348">sealed 🔒</text>
+
+  <!-- The relay to Bob and Carol -->
+  <path class="line" d="M625 140 C 690 140, 700 84, 763 84" marker-end="url(#arrow)"/>
+  <text class="label" x="672" y="118">🔒</text>
+  <path class="line" d="M625 154 C 690 154, 700 314, 763 314" marker-end="url(#arrow)"/>
+  <text class="label" x="726" y="300">🔒</text>
+  <text class="small" x="485" y="440">Over a direct link (WebRTC) the same sealed bytes go, without the relay.</text>
+</svg>

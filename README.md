@@ -256,6 +256,9 @@ Worth it only for the label: the detour through the router is just as fast.
 
 Give a password and the connection is end-to-end encrypted (`secure.js`, Web Crypto API, no library):
 
+<a href="docs/encryption.svg"><img src="docs/encryption.svg" width="720" alt="Alice's browser encrypts with BlindSwitchClient, the keys stay in the browser; the BlindSwitch relay only sees the room id, Player and sealed bytes and passes them on to Bob and Carol, whose browsers decrypt them"></a>
+
+
 ```js
 const c = connect({
   url: 'wss://your-relay.example',

@@ -1,0 +1,20 @@
+%% Template of docs/encryption.svg, the picture under "Encryption" in README.md: BlindSwitch's
+%% "How it works" picture with the encryption added. The SVG is drawn by hand after this template,
+%% dark like the portfolio page: change both together.
+flowchart LR
+    subgraph A["Browser of Alice"]
+        GA["game / emulator"] --> EA["encrypts<br/>BlindSwitchClient, keys stay here"]
+    end
+    subgraph B["Browser of Bob"]
+        EB["decrypts"] --> GB["game / emulator"]
+    end
+    subgraph C["Browser of Carol"]
+        EC["decrypts"] --> GC["game / emulator"]
+    end
+    subgraph S["BlindSwitch (relay server)"]
+        R["room 3f9a…<br/>(from name + password)"]
+        V["sees only<br/>“Player” and sealed bytes"]
+    end
+    EA -- "WebSocket /v1: packets, messages, Ethernet frames, sealed 🔒" --> R
+    R -- "🔒" --> EB
+    R -- "🔒" --> EC
