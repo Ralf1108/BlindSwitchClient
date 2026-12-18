@@ -81,6 +81,15 @@ function connectionLabel(c) {
 
 ## Use
 
+Get the files from a [release](https://github.com/Ralf1108/BlindSwitchClient/releases) (`blindswitch-client-<version>.zip`,
+with checksum), from the repository, or straight from a CDN, pinned to a version:
+
+```js
+import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.6.0/connect.js';
+```
+
+There is no npm package (yet): no dependencies, no build step, so copying is all it takes.
+
 Copy `connect.js`, `relay.js`, `direct.js` and `secure.js` into your game (keep them together) and import the facade:
 
 ```js

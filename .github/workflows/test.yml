@@ -5,8 +5,10 @@ name: Test
 
 on:
   push:
+    branches: ['**']   # a tag runs the tests through release.yml
   pull_request:
   workflow_dispatch:
+  workflow_call:   # release.yml runs the same tests first
 
 permissions:
   contents: read
