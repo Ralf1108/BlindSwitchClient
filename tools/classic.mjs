@@ -2,7 +2,7 @@
 // (for example games that must run from file://). Sets globalThis.BlindSwitch. Run: npm run classic
 import fs from 'node:fs';
 const here = new URL('..', import.meta.url);
-const read = f => fs.readFileSync(new URL(f, here), 'utf8');
+const read = f => fs.readFileSync(new URL(f, here), 'utf8').replace(/\r\n/g, '\n');   // the same file on Windows (CRLF) and Linux
 const strip = s => s.replace(/^import .*$/gm, '').replace(/^export \{[^}]*\};?$/gm, '').replace(/^export (const|function|async function|class) /gm, '$1 ');
 // secure.js in its own scope: its helpers (hex, …) have the same names as some in relay.js
 const SECURE = ['connectSecure', 'roomSecrets', 'cleanRoomName', 'ROUNDS'];
