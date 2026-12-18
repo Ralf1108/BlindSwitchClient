@@ -25,6 +25,9 @@ BlindSwitchClient keeps the relay for meeting and as a safety net, and moves the
 - **Easy to check:** the game can show which way each link takes (WiFi, internet direct, via the server), and a
   troubleshooting call tells why.
 - **Modules or not:** ES modules, or one classic script for pages that must also run from `file://`.
+- **Encrypted if you want:** give a password and everything is end-to-end encrypted in the browser. The relay sees
+  neither room name, password nor player names, and cannot read, change or replay anything
+  ([Encryption](#encryption)).
 
 Used by [CouchFight](https://github.com/Ralf1108/CouchFight) and [Sandbox War](https://github.com/Ralf1108/SandboxWar) for their online multiplayer.
 
@@ -48,7 +51,8 @@ The relay is always needed to meet: the devices exchange their addresses through
 right away; as soon as a direct link stands (usually under a second), they switch over without losing or reordering
 anything. If a direct link breaks, messages continue via the relay.
 
-No dependencies, no build step: plain ES modules. Size: about 26 kB, 9.5 kB as the browser downloads it (gzip), not minified. Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
+No dependencies, no build step: plain ES modules. Size: about 55 kB, 18 kB as the browser downloads it (gzip), not minified
+(without encryption `secure.js` is still loaded, but does nothing). Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
 tested with BlindSwitch 1.0.5.
 
 ## Which stage is in use?
@@ -77,7 +81,7 @@ function connectionLabel(c) {
 
 ## Use
 
-Copy `connect.js`, `relay.js` and `direct.js` into your game (keep them together) and import the facade:
+Copy `connect.js`, `relay.js`, `direct.js` and `secure.js` into your game (keep them together) and import the facade:
 
 ```js
 import { connect, roomId } from './net/connect.js';
@@ -86,7 +90,8 @@ const c = connect({
   url: 'wss://your-relay.example',            // BlindSwitch address
   room: roomId('MyGame v1', 'password'),      // room id from name and password
   name: 'Player',
-  status: s => {},                            // 'enter': relay reached; 'proof': new room, solving the puzzle
+  status: (s, bits) => {},                    // 'enter': relay reached; 'proof': new room, solving the puzzle (bits:
+                                              // 18 about a second, each more doubles it); 'keys': deriving keys (with password)
   joined: c => console.log('I am', c.peer),
   members: (list, host) => {},                // [{ peer, … }], host = longest member
   msg: (from, data) => {},                    // JSON messages
@@ -132,8 +137,8 @@ statistics a direct link counts as not `lan`.
 
 A page that cannot use modules (for example a game that must also run from `file://`) copies the single file
 `blindswitchClient.classic.js` and loads it with a plain `<script>`. It sets `window.BlindSwitch` with the same functions:
-`BlindSwitch.connect(o)`, `BlindSwitch.connectDirect(o)`, `BlindSwitch.roomId(…)`, `BlindSwitch.STUN`, `BlindSwitch.VERSION`.
-The file is generated from the three modules (`npm run classic`); `npm test` fails if it is out of date.
+`BlindSwitch.connect(o)`, `BlindSwitch.connectDirect(o)`, `BlindSwitch.roomId(…)`, `BlindSwitch.STUN`, `BlindSwitch.VERSION`, and for encryption `BlindSwitch.roomSecrets(…)`, `BlindSwitch.cleanRoomName(…)`.
+The file is generated from the four modules (`npm run classic`); `npm test` fails if it is out of date.
 
 ### Packing on the relay
 
@@ -174,6 +179,9 @@ that 1.4.x drops.
 | `packMin` | `90` | messages shorter than this (characters or bytes) are not packed |
 | `alive` | `240000` | ms without anything sent over the relay after which a 6-byte sign of life goes to the room, so the relay does not close it while all partners talk directly; `0`: never |
 | `part` | `16000` | over a direct link, longer text messages go in parts of this many characters |
+| `password` | none | end-to-end encryption, see [Encryption](#encryption); `room` is then the plain room name |
+| `rounds` | `600000` | PBKDF2 rounds per key derivation (with `password`); all players must use the same |
+| `safety` | none | callback `safety(code)`: the safety code changed (`''` = not confirmed yet) |
 
 ### Troubleshooting with `info(peer)`
 
@@ -231,13 +239,56 @@ Worth it only for the label: the detour through the router is just as fast.
 - **Fallback:** If a link cannot be set up (some company, hotel or guest networks isolate devices, some mobile networks block
   it) or breaks later, that pair continues via the relay, without a new attempt.
 
+## Encryption
+
+Give a password and the connection is end-to-end encrypted (`secure.js`, Web Crypto API, no library):
+
+```js
+const c = connect({
+  url: 'wss://your-relay.example',
+  room: 'MyGame v1',                          // the plain room name: it never leaves the browser
+  password: 'amber-otter-cloud-42',           // with the room name the key; a wrong one is simply another, empty room
+  name: 'Anna',                               // goes to the others sealed; the relay only sees "Player"
+  safety: code => show(code),                   // '1234 5678 9012', the same for all when nobody sits in between
+  members: (list, host) => {},                  // [{ peer, name, num }]: only members whose keys are exchanged
+  msg, bin, closed,
+});
+```
+
+The interface stays the same. What changes:
+
+- **What the relay gets:** a room id derived from room name and password (PBKDF2-SHA256, 2 × 600 000 rounds, then
+  HKDF; case and spaces of the room name do not matter), `"Player"` as every name, and sealed bytes (AES-256-GCM).
+- **Keys per connection:** every connection makes a fresh ECDH key pair and a random sending key; each pair of players
+  hands over its sending keys under an ECDH pair key. A recording stays closed even when the password becomes known
+  later (forward secrecy). When a member leaves, everybody makes a new sending key: who left cannot read on.
+- **Members** show up in `members` once the keys are exchanged both ways (a moment after the relay lists them), so data
+  sent to them right away can be read. Their names come from their own (sealed) hello.
+- **Replays:** every sender counts what it sends; old, repeated or changed data is dropped (`c.replayed`, `c.rejected`).
+- **Safety code** (`c.safetyCode`, callback `safety`): 12 digits made in a round of commit and reveal (like ZRTP). If
+  somebody who knows room name and password (a relay that guessed a weak one) puts its own keys in between, the
+  players see different codes or none. Compare it aloud or in a chat; show "not confirmed yet" while it is `''`.
+- **Packing** (`pack`) happens before sealing; sealed messages over 15 kB go in parts. Over a direct link the same
+  sealed bytes go, inside WebRTC's own encryption.
+- **Cost:** deriving the keys takes about 0.2 s on a PC and one or two seconds on a phone (once per page, room and
+  password; a reconnect is instant). 9 bytes and a 16-byte tag per message.
+- **Needs** a secure page (https, localhost or a file) for the Web Crypto API; otherwise `closed` is called with code
+  `crypto`. All players of a room must use a version with encryption: the room id differs anyway.
+
+Limits: a weak name and password can be guessed offline by the relay (every guess costs the 2 × 600 000 rounds), and
+then it can sit in between unnoticed unless the players compare the safety code. Everybody in the room can read
+everything. The relay still sees who is in a room, when and how much is sent. Tested with a fake relay that swaps keys
+(`test/secure.test.js`); the design comes from [RunThemAll](https://github.com/Ralf1108/RunThemAll/blob/main/docs/multiplayer-encryption.md).
+
 ## Privacy
 
-- **Nothing is encrypted by this library.** On the relay, messages go as they are (packed, not sealed): whoever runs the
-  relay can read them. `wss://` only protects the way to the relay. A game that needs secrecy must encrypt its own data
-  before `send` (BlindSwitch is built for that: it treats all data as opaque bytes).
+- **Without a password nothing is encrypted by this library.** On the relay, messages go as they are (packed, not
+  sealed): whoever runs the relay can read them. `wss://` only protects the way to the relay. With a password, see
+  [Encryption](#encryption).
 - **Direct links are encrypted** by WebRTC itself (DTLS): nobody in between can read them.
-- **The room name** is a hash of room name and password (`roomId`); the relay never sees either.
+- **The room name:** without a password `roomId(name, password)` is a SHA-256 hash; with `password` a slow key
+  derivation. The relay never sees either.
+- **Direct links show each player the IP address of the other.** With `direct: false` nothing but the relay is used.
 
 For stage 2 the browser asks public STUN servers (`stun.l.google.com:19302`, `stun.cloudflare.com:3478`) which address it
 has on the internet. They see the device's public IP address, nothing else; no game data passes through them. Pass
@@ -281,6 +332,7 @@ npm test     # node --test, no browser and no relay needed
 
 | Version | Change |
 |---|---|
+| 1.6.0 | End-to-end encryption with the option `password` (`secure.js`): sealed names and data, keys per connection, new keys when a member leaves, safety code; `status('proof', bits)`. Without a password the wire format is that of 1.5.0; with one it is new (and so is the room id) |
 | 1.5.0 | Sign of life over the relay (option `alive`, default 4 minutes): a room where all partners talk directly is no longer closed after 15 minutes. Wire format compatible with 1.4.x (a new tag that 1.4.x drops) |
 | 1.4.0 | Packing on the relay (Deflate, parts over 15 kB, options `pack` and `packMin`); text and binary keep their order; `num` from the relay. Changes the wire format: binary messages carry a tag byte |
 | 1.3.0 | `blindswitchClient.classic.js` for pages without modules; long messages in parts over a direct link; `num` and other relay fields show through |

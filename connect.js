@@ -7,15 +7,23 @@
 // connect(o): o = { url, room, name, status, joined, members, msg, bin, closed } (see relay.js), plus optional
 //   direct: false  relay only        stun: [...]  own STUN list, [] = direct only within the same network
 //   connect: fn    another relay connection with the interface of relay.js (tests, other transports)
+//   password: '…'  end-to-end encryption (secure.js): room name and password make the room, the relay reads nothing;
+//                  callback safety(code) and c.safetyCode: the safety code the players can compare
 // Result c: { peer, host, members, sent, received, send(data, to), sendBin(bytes, to), close(), direct(peer), lan(peer), paths(), info(peer) }
 
 import { connect as relay, roomId, sha256, checkProof, solveProof } from './relay.js';
 import { connectDirect, STUN } from './direct.js';
+import { connectSecure, roomSecrets, cleanRoomName, ROUNDS } from './secure.js';
 
-export const VERSION = '1.5.0';
-export { roomId, sha256, checkProof, solveProof, STUN, relay, connectDirect };
+export const VERSION = '1.6.0';
+export { roomId, sha256, checkProof, solveProof, STUN, relay, connectDirect, connectSecure, roomSecrets, cleanRoomName, ROUNDS };
 
 export function connect(o) {
+  return o.password ? connectSecure(o, plain) : plain(o);
+}
+
+// Without encryption: relay only, or relay plus direct links.
+function plain(o) {
   const base = o.connect || relay;
   const rtc = o.RTC === undefined ? globalThis.RTCPeerConnection : o.RTC;
   if (o.direct === false || !rtc) {                         // no WebRTC: plain relay, with the same extras

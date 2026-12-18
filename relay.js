@@ -83,7 +83,7 @@ export const deflate = bytes => pipe(bytes, globalThis.CompressionStream);
 export const inflate = bytes => pipe(bytes, globalThis.DecompressionStream);
 
 // ---------- Connection ----------
-// o: { url, room, name, pack (default true), packMin (default 90), alive (default 240000), status(code), joined(c),
+// o: { url, room, name, pack (default true), packMin (default 90), alive (default 240000), status(code, bits), joined(c),
 //      members(list, host), msg(from, data), bin(from, Uint8Array), closed({ code, message }) }
 // alive: ms without anything sent over the relay after which a 1-byte sign of life goes to the room. The relay closes a
 // room after 15 minutes without traffic (rooms.idle), also when all partners talk over direct links. 0: never.
@@ -143,7 +143,7 @@ export function connect(o) {
     c.received += ev.data.length;
     if (m.type === 'welcome') { if (o.status) o.status('enter'); enter(); }
     else if (m.type === 'proof') {
-      if (o.status) o.status('proof');
+      if (o.status) o.status('proof', m.bits);            // bits: 18 is about a second, each more doubles it
       solveProof(m.challenge, m.bits, n => { if (!closed) enter(n); }, () => !closed);
     }
     else if (m.type === 'joined') { c.peer = m.peer; c.host = m.host; c.num = m.num || 0; entered = true; if (o.joined) o.joined(c); }

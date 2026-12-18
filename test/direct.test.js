@@ -3,66 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from '../connect.js';
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-// Relay: everything arrives after `delay` ms, in order
-function makeRelay(delay = 15) {
-  const all = []; let next = 0, relayed = 0;
-  const later = f => setTimeout(f, delay);
-  const members = () => all.filter(x => !x.gone).map(x => ({ peer: x.c.peer }));
-  const tell = () => { const m = members(); for (const x of all) if (!x.gone) later(() => { x.c.members = m; if (x.o.members) x.o.members(m, m[0].peer); }); };
-  const connect = o => {
-    const x = { o, gone: false };
-    const to = (t, f) => { relayed++; for (const y of all) if (!y.gone && y !== x && (!t || y.c.peer === t)) later(() => f(y)); };
-    x.c = { peer: ++next, host: 0, members: [], sent: 0, received: 0,
-      send: (data, t) => to(t, y => y.o.msg && y.o.msg(x.c.peer, JSON.parse(JSON.stringify(data)))),
-      sendBin: (b, t) => to(t, y => y.o.bin && y.o.bin(x.c.peer, b.slice())),
-      close: () => { x.gone = true; tell(); } };
-    all.push(x);
-    later(() => { if (o.joined) o.joined(x.c); tell(); });
-    return x.c;
-  };
-  return { connect, count: () => relayed };
-}
-
-// WebRTC: two ends find each other by the number in "sdp", the channels open shortly after the answer
-function makeRTC(opts = {}) {
-  const reg = new Map(); let n = 0;
-  class DC {
-    constructor() { this.readyState = 'connecting'; }
-    open() { this.readyState = 'open'; if (this.onopen) this.onopen(); }
-    send(x) {
-      if (this.readyState !== 'open') throw new Error('closed');
-      const p = this.peer, d = typeof x === 'string' ? x : x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength);
-      setTimeout(() => { if (p.readyState === 'open' && p.onmessage) p.onmessage({ data: d }); }, 1);
-    }
-    close() { for (const d of [this, this.peer]) if (d && d.readyState !== 'closed') { d.readyState = 'closed'; if (d.onclose) d.onclose(); } }
-  }
-  class PC {
-    constructor() { this.id = ++n; reg.set(this.id, this); this.connectionState = 'new'; this.remoteDescription = null; }
-    createDataChannel() { return (this.dc = new DC()); }
-    async createOffer() { return { type: 'offer', sdp: 'pc' + this.id }; }
-    async createAnswer() { return { type: 'answer', sdp: 'pc' + this.id }; }
-    async setLocalDescription(d) { this.localDescription = d; setTimeout(() => this.onicecandidate && this.onicecandidate({ candidate: { candidate: `candidate:${this.id} 1 udp 1 ab12.local 5000 typ host` } }), 0); }
-    async setRemoteDescription(d) {
-      this.remoteDescription = d;
-      if (d.type !== 'answer' || opts.never) return;
-      const other = reg.get(+d.sdp.slice(2)), theirs = new DC();
-      this.dc.peer = theirs; theirs.peer = this.dc; other.dc = theirs;
-      other.ondatachannel({ channel: theirs });
-      setTimeout(() => { this.dc.open(); theirs.open(); }, 30);
-    }
-    async addIceCandidate() {}
-    async getStats() {   // opts.way: the type of the local candidate the link took ('host' = local network)
-      if (!opts.way) throw new Error('no stats');
-      return new Map([['t', { type: 'transport', selectedCandidatePairId: 'p' }], ['p', { type: 'candidate-pair', localCandidateId: 'l', remoteCandidateId: 'r', currentRoundTripTime: 0.004 }],
-        ['l', { type: 'local-candidate', candidateType: opts.way, protocol: 'udp', address: '' }], ['r', { type: 'remote-candidate', candidateType: 'host', protocol: 'udp', address: '' }]]);
-    }
-    close() { this.connectionState = 'closed'; if (this.dc) this.dc.close(); }
-  }
-  PC.reg = reg;
-  return PC;
-}
+import { makeRelay, makeRTC, sleep } from './fakes.js';
 
 async function pair(RTC, relay) {
   const got = { a: [], b: [] };
