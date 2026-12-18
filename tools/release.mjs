@@ -20,7 +20,7 @@ const change = row.split('|').slice(2, -1).join('|').trim();
 const notes = `${change}
 
 **Files:** \`blindswitch-client-${version}.zip\` holds \`connect.js\`, \`relay.js\`, \`direct.js\`, \`secure.js\` (ES modules: copy all four,
-import \`connect.js\`), \`blindswitchClient.classic.js\` (one classic script, global \`BlindSwitch\`, also from \`file://\`),
+import \`connect.js\`), \`ethernet.js\` (optional: a virtual Ethernet LAN for emulated PCs), \`blindswitchClient.classic.js\` (one classic script, global \`BlindSwitch\`, also from \`file://\`),
 \`LICENSE\` (MIT) and \`README.md\`. \`SHA256SUMS\` has the checksums.
 
 **Without a download:** \`https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@${tag}/connect.js\` (the other modules next to it),

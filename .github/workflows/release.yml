@@ -28,7 +28,7 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           mkdir -p "dist/blindswitch-client-$v"
-          cp connect.js relay.js direct.js secure.js blindswitchClient.classic.js LICENSE README.md "dist/blindswitch-client-$v/"
+          cp connect.js relay.js direct.js secure.js ethernet.js blindswitchClient.classic.js LICENSE README.md "dist/blindswitch-client-$v/"
           (cd dist && zip -qr "blindswitch-client-$v.zip" "blindswitch-client-$v" && sha256sum "blindswitch-client-$v.zip" > SHA256SUMS)
           cat dist/SHA256SUMS
       - name: Publish the release

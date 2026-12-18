@@ -14,6 +14,7 @@ test('blindswitchClient.classic.js sets BlindSwitch with the same functions and 
   assert.equal(B.VERSION, VERSION);
   for (const k of ['connect', 'relay', 'connectDirect', 'roomId', 'sha256', 'solveProof']) assert.equal(typeof B[k], 'function', k);
   assert.equal(B.roomId('a', 'b').length, 32);
+  assert.equal(new B.Ethernet({ num: 2, send() {}, deliver() {} }).addressText, '192.168.77.11');
   // without WebRTC the facade falls back to the given relay connection
   const c = B.connect({ connect: () => ({ peer: 1, members: [], send() {}, sendBin() {}, close() {} }) });
   assert.equal(c.direct(2), false);

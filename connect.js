@@ -15,7 +15,7 @@ import { connect as relay, roomId, sha256, checkProof, solveProof } from './rela
 import { connectDirect, STUN } from './direct.js';
 import { connectSecure, roomSecrets, cleanRoomName, ROUNDS } from './secure.js';
 
-export const VERSION = '1.6.0';
+export const VERSION = '1.7.0';
 export { roomId, sha256, checkProof, solveProof, STUN, relay, connectDirect, connectSecure, roomSecrets, cleanRoomName, ROUNDS };
 
 export function connect(o) {

@@ -28,8 +28,11 @@ BlindSwitchClient keeps the relay for meeting and as a safety net, and moves the
 - **Encrypted if you want:** give a password and everything is end-to-end encrypted in the browser. The relay sees
   neither room name, password nor player names, and cannot read, change or replay anything
   ([Encryption](#encryption)).
+- **A virtual LAN if you need one:** the optional `ethernet.js` makes the room a network switch for emulated PCs, with
+  DHCP in the browser ([Virtual Ethernet](#virtual-ethernet-ethernetjs)).
 
-Used by [CouchFight](https://github.com/Ralf1108/CouchFight) and [Sandbox War](https://github.com/Ralf1108/SandboxWar) for their online multiplayer.
+Used by [CouchFight](https://github.com/Ralf1108/CouchFight) and [Sandbox War](https://github.com/Ralf1108/SandboxWar) for their online multiplayer,
+and by [RunThemAll](https://github.com/Ralf1108/RunThemAll) for emulators in one room (with encryption and `ethernet.js`).
 
 ## Who talks to whom
 
@@ -85,12 +88,13 @@ Get the files from a [release](https://github.com/Ralf1108/BlindSwitchClient/rel
 with checksum), from the repository, or straight from a CDN, pinned to a version:
 
 ```js
-import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.6.0/connect.js';
+import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.7.0/connect.js';
 ```
 
 There is no npm package (yet): no dependencies, no build step, so copying is all it takes.
 
-Copy `connect.js`, `relay.js`, `direct.js` and `secure.js` into your game (keep them together) and import the facade:
+Copy `connect.js`, `relay.js`, `direct.js` and `secure.js` into your game (keep them together) and import the facade
+(`ethernet.js` only if you want a [virtual Ethernet LAN](#virtual-ethernet-ethernetjs)):
 
 ```js
 import { connect, roomId } from './net/connect.js';
@@ -146,8 +150,8 @@ statistics a direct link counts as not `lan`.
 
 A page that cannot use modules (for example a game that must also run from `file://`) copies the single file
 `blindswitchClient.classic.js` and loads it with a plain `<script>`. It sets `window.BlindSwitch` with the same functions:
-`BlindSwitch.connect(o)`, `BlindSwitch.connectDirect(o)`, `BlindSwitch.roomId(…)`, `BlindSwitch.STUN`, `BlindSwitch.VERSION`, and for encryption `BlindSwitch.roomSecrets(…)`, `BlindSwitch.cleanRoomName(…)`.
-The file is generated from the four modules (`npm run classic`); `npm test` fails if it is out of date.
+`BlindSwitch.connect(o)`, `BlindSwitch.connectDirect(o)`, `BlindSwitch.roomId(…)`, `BlindSwitch.STUN`, `BlindSwitch.VERSION`, for encryption `BlindSwitch.roomSecrets(…)`, `BlindSwitch.cleanRoomName(…)`, and
+`BlindSwitch.Ethernet`. The file is generated from the five modules (`npm run classic`); `npm test` fails if it is out of date.
 
 ### Packing on the relay
 
@@ -291,6 +295,46 @@ then it can sit in between unnoticed unless the players compare the safety code.
 everything. The relay still sees who is in a room, when and how much is sent. Tested with a fake relay that swaps keys
 (`test/secure.test.js`) and against a real relay (`test/live.test.js`); the design comes from [RunThemAll](https://github.com/Ralf1108/RunThemAll/blob/main/docs/multiplayer-encryption.md).
 
+## Virtual Ethernet (`ethernet.js`)
+
+For emulated PCs (v86, QEMU in the browser, …) and anything else that speaks Ethernet frames: one room is one LAN.
+Optional and on its own: the other modules do not load it, it does not load them.
+
+```js
+import { Ethernet } from './net/ethernet.js';
+
+let lan;
+const c = connect({
+  url, room, password,                                  // with a password the frames are sealed whole
+  joined: c => {
+    lan = new Ethernet({
+      num: c.num,                                       // number in the room: 1 gets 192.168.77.10, 2 gets .11, …
+      send: (to, frame) => c.sendBin(frame, to),        // to: a member's peer, 0: everybody else
+      deliver: frame => nic.receive(frame),             // to the emulated network card (always asynchronous)
+    });
+  },
+  bin: (from, bytes) => lan?.receive(from, bytes),
+  members: list => lan?.keep(list.map(m => m.peer)),  // forget the machines of members who left
+});
+nic.onSend = frame => lan?.send(frame);                 // every frame the emulated card sends
+```
+
+- **The browser is the switch.** It learns from arriving frames which MAC address belongs to which member, sends a
+  frame for a known address to that member only, and broadcasts (ARP, DHCP) and unknown addresses to everybody.
+  A frame for another machine that arrives as a broadcast is dropped, like a switch does.
+- **DHCP and ARP are answered in the browser** for a virtual server `<net>.1` (MAC `02:52:54:41:00:01`). Every browser
+  hands its own machine `<net>.<9 + num>/24`, so the machines of a room never get the same address and nobody has to
+  be the master: whoever leaves, the others keep their addresses. Lease 24 h, subnet mask only (no router, no DNS).
+- **The relay sees no MAC or IP address.** The frames are ordinary binary messages to one member or to everybody; with
+  a password they are sealed whole. Over direct links they do not pass the relay at all. (BlindSwitch's own Ethernet
+  port switches by MAC address and needs them in plain text; this does not use it.)
+- **Member ids are yours.** `receive(from, …)`, `send(to, …)` and `keep(ids)` take whatever id the game uses for a
+  member: the peer, or a stable id of its own (RunThemAll keeps a player's first peer after a lost connection).
+- Options: `net` (first three bytes of the /24, default `'192.168.77'`), `dhcp: false` (switch only, the machines
+  bring their own addresses). `lan.addressText` is the address DHCP gives, for the game to show.
+- Packing does not help emulator frames much: pass `pack: false` to `connect` if the room carries mostly frames.
+- At most 256 MAC addresses are learnt; then the table starts again.
+
 ## Privacy
 
 - **Without a password nothing is encrypted by this library.** On the relay, messages go as they are (packed, not
@@ -357,6 +401,7 @@ runs all tests on every push and pull request.
 
 | Version | Change |
 |---|---|
+| 1.7.0 | Optional `ethernet.js`: a virtual Ethernet LAN on top of a room (switch by MAC address in the browser, DHCP and ARP answered locally), moved here from RunThemAll; `BlindSwitch.Ethernet` in the classic script. Nothing else changes: wire format and interface as in 1.6.0 |
 | 1.6.0 | End-to-end encryption with the option `password` (`secure.js`): sealed data, keys per connection, names under the ECDH pair keys, new keys when a member leaves or joins, safety code; `status('proof', bits)`. Without a password the wire format is that of 1.5.0; with one it is new (and so is the room id) |
 | 1.5.0 | Sign of life over the relay (option `alive`, default 4 minutes): a room where all partners talk directly is no longer closed after 15 minutes. Wire format compatible with 1.4.x (a new tag that 1.4.x drops) |
 | 1.4.0 | Packing on the relay (Deflate, parts over 15 kB, options `pack` and `packMin`); text and binary keep their order; `num` from the relay. Changes the wire format: binary messages carry a tag byte |
