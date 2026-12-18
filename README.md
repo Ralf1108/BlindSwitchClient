@@ -332,7 +332,10 @@ nic.onSend = frame => lan?.send(frame);                 // every frame the emula
   member: the peer, or a stable id of its own (RunThemAll keeps a player's first peer after a lost connection).
 - Options: `net` (first three bytes of the /24, default `'192.168.77'`), `dhcp: false` (switch only, the machines
   bring their own addresses). `lan.addressText` is the address DHCP gives, for the game to show.
-- Packing does not help emulator frames much: pass `pack: false` to `connect` if the room carries mostly frames.
+- Pass `pack: false` to `connect` for rooms that carry mostly frames: packing adds about 0.2 ms per frame (a ping
+  between two PCs: 3.1 ms instead of 1.9 ms), and with a password the packed size tells the relay how regular the
+  content is. Only very regular data (a ping) shrinks much; packed files and pictures hardly do. Measured in
+  [RunThemAll](https://github.com/Ralf1108/RunThemAll/blob/main/docs/multiplayer-encryption.md).
 - At most 256 MAC addresses are learnt; then the table starts again.
 
 ## Privacy
