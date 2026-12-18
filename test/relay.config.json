@@ -1,0 +1,24 @@
+{
+  "listen": ":8091",
+  "origins": [
+    "*"
+  ],
+  "perAddress": {
+    "roomsPerMinute": 1000,
+    "joinsPerMinute": 1000,
+    "connectionsPerMinute": 1000,
+    "maxConnections": 200,
+    "maxRooms": 200
+  },
+  "bans": {
+    "exempt": [
+      "127.0.0.0/8",
+      "::1"
+    ],
+    "log": ""
+  },
+  "autoOff": {
+    "maxBans": 0,
+    "stateFile": ""
+  }
+}

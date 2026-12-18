@@ -1,0 +1,45 @@
+# Runs all tests on every push and pull request: the unit tests (fake relay, fake WebRTC) and the tests against a
+# real BlindSwitch relay (test/live.test.js), built from https://github.com/Ralf1108/Blindswitch with the test
+# settings in test/relay.config.json (port 8091, higher limits per address, since all players come from one address).
+name: Test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check out the relay (BlindSwitch)
+        uses: actions/checkout@v7
+        with:
+          repository: Ralf1108/Blindswitch
+          path: blindswitch
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: blindswitch/go.mod
+          cache-dependency-path: blindswitch/go.sum
+      - name: Start the relay on ws://localhost:8091
+        run: |
+          cd blindswitch
+          go build -o "$RUNNER_TEMP/blindswitch" ./cmd/blindswitch
+          "$RUNNER_TEMP/blindswitch" -config "$GITHUB_WORKSPACE/test/relay.config.json" > "$RUNNER_TEMP/relay.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8091/healthz > /dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/relay.log"; exit 1
+      - name: Tests
+        run: npm test
+        env:
+          RELAY: ws://localhost:8091
+      - name: Relay log
+        if: failure()
+        run: cat "$RUNNER_TEMP/relay.log"

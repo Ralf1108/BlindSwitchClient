@@ -5,8 +5,9 @@
   "type": "module",
   "main": "connect.js",
   "scripts": {
-    "test": "node tools/classic.mjs --check && node --test test/relay.test.js test/direct.test.js test/secure.test.js test/classic.test.js",
-    "classic": "node tools/classic.mjs"
+    "test": "node tools/classic.mjs --check && node --test test/relay.test.js test/direct.test.js test/secure.test.js test/classic.test.js test/live.test.js",
+    "classic": "node tools/classic.mjs",
+    "test:live": "node --test test/live.test.js"
   },
   "license": "MIT"
 }

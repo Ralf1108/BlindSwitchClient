@@ -278,7 +278,7 @@ The interface stays the same. What changes:
 Limits: a weak name and password can be guessed offline by the relay (every guess costs the 2 × 600 000 rounds), and
 then it can sit in between unnoticed unless the players compare the safety code. Everybody in the room can read
 everything. The relay still sees who is in a room, when and how much is sent. Tested with a fake relay that swaps keys
-(`test/secure.test.js`); the design comes from [RunThemAll](https://github.com/Ralf1108/RunThemAll/blob/main/docs/multiplayer-encryption.md).
+(`test/secure.test.js`) and against a real relay (`test/live.test.js`); the design comes from [RunThemAll](https://github.com/Ralf1108/RunThemAll/blob/main/docs/multiplayer-encryption.md).
 
 ## Privacy
 
@@ -319,14 +319,28 @@ has on the internet. They see the device's public IP address, nothing else; no g
   the same WiFi takes stage 2 (with STUN) or stays on the relay (without).
 - `lan` means "the link uses a local address", not strictly "the same WiFi": a VPN or two browser windows on one
   machine also count as `lan`. Without statistics (old browsers) a direct link counts as stage 2.
-- Tested with a fake relay and fake WebRTC (`npm test`) and with real browser windows on one machine over a local relay;
-  not yet between real devices.
+- Tested with a fake relay and fake WebRTC (`npm test`), against a real BlindSwitch relay (`test/live.test.js`, also on
+  GitHub for every push) and with real browser windows on one machine over a local relay; not yet between real devices.
 
 ## Test
 
 ```
 npm test     # node --test, no browser and no relay needed
 ```
+
+`test/live.test.js` runs the same checks against a real BlindSwitch relay: two and three players, encryption, parts
+under the relay's size limit, and an attacker on the wire between players and relay (`test/attacker.js`, the same as
+in `test/secure.test.js`). Without `RELAY` it is skipped. With a checkout of
+[BlindSwitch](https://github.com/Ralf1108/Blindswitch):
+
+```
+go run ./cmd/blindswitch -config ../BlindSwitchClient/test/relay.config.json   # in the BlindSwitch checkout: ws://localhost:8091
+RELAY=ws://localhost:8091 npm test                                              # PowerShell: $env:RELAY='ws://localhost:8091'; npm test
+```
+
+`test/relay.config.json` raises the relay's limits per address (10 new rooms a minute by default), since all test
+players come from one address. GitHub Actions (`.github/workflows/test.yml`) builds the relay from its repository and
+runs all tests on every push and pull request.
 
 ## Versions
 
