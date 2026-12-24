@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="752" viewBox="0 0 400 752" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16">
+  <title>Encryption with BlindSwitchClient: the browsers seal everything with keys that never leave them; the BlindSwitch relay only passes sealed data on</title>
+  <!-- The upright version of encryption.svg for phones (README.md picks it below 600 px). Template: docs/encryption.mmd; change all three together. -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8b93a5"/>
+    </marker>
+    <style>
+      .page { fill: #0f1115; }
+      .group { fill: #181b22; stroke: #343b49; stroke-width: 1.2; }
+      .relay { fill: #2b2311; stroke: #f5a524; stroke-width: 1.4; }
+      .node { fill: #262b36; stroke: #4b5466; stroke-width: 1.2; }
+      .crypt { fill: #15301f; stroke: #51cf66; stroke-width: 1.2; }
+      .title { font-weight: 600; fill: #e8eaf0; }
+      .text { fill: #e8eaf0; text-anchor: middle; }
+      .small { fill: #9aa1b1; font-size: 15px; text-anchor: middle; }
+      .label { fill: #b7bdc9; font-size: 15px; }
+      .line { fill: none; stroke: #8b93a5; stroke-width: 1.6; }
+      .dashed { stroke-dasharray: 6 5; }
+      .bg { fill: #0f1115; }
+    </style>
+  </defs>
+
+  <rect class="page" x="0" y="0" width="400" height="752" rx="12"/>
+
+  <!-- Alice -->
+  <rect class="group" x="60" y="18" width="280" height="188" rx="10"/>
+  <text class="title" x="76" y="44">Browser of Alice</text>
+  <rect class="node" x="76" y="56" width="248" height="44" rx="6"/>
+  <text class="text" x="200" y="83">game / emulator</text>
+  <path class="line" d="M200 100 L200 128" marker-end="url(#arrow)"/>
+  <rect class="crypt" x="76" y="130" width="248" height="62" rx="6"/>
+  <text class="text" x="200" y="155">encrypts 🔒</text>
+  <text class="small" x="200" y="178">BlindSwitchClient, keys stay here</text>
+
+  <!-- Alice to the relay -->
+  <path class="line" d="M200 192 L200 288" marker-end="url(#arrow)"/>
+  <text class="label" x="212" y="228">WebSocket /v1: packets,</text>
+  <text class="label" x="212" y="248">messages, Ethernet</text>
+  <text class="label" x="212" y="268">frames, sealed 🔒</text>
+
+  <!-- BlindSwitch -->
+  <rect class="relay" x="40" y="290" width="320" height="170" rx="10"/>
+  <text class="title" x="56" y="316">BlindSwitch (relay server)</text>
+  <rect class="node" x="60" y="328" width="280" height="54" rx="6"/>
+  <text class="text" x="200" y="350">room 3f9a…</text>
+  <text class="small" x="200" y="371">(from name + password)</text>
+  <rect class="node" x="60" y="392" width="280" height="54" rx="6"/>
+  <text class="text" x="200" y="414">sees only</text>
+  <text class="small" x="200" y="435">“Player” and sealed bytes</text>
+
+  <!-- The relay to Bob and Carol -->
+  <path class="line" d="M103.5 460 L103.5 504" marker-end="url(#arrow)"/>
+  <text class="label" x="112" y="488">🔒</text>
+  <path class="line" d="M296.5 460 L296.5 504" marker-end="url(#arrow)"/>
+  <text class="label" x="305" y="488">🔒</text>
+
+  <!-- Bob -->
+  <rect class="group" x="15" y="506" width="177" height="172" rx="10"/>
+  <text class="title" x="29" y="532">Browser of Bob</text>
+  <rect class="crypt" x="29" y="546" width="149" height="44" rx="6"/>
+  <text class="text" x="103.5" y="573">decrypts 🔓</text>
+  <path class="line" d="M103.5 590 L103.5 616" marker-end="url(#arrow)"/>
+  <rect class="node" x="29" y="618" width="149" height="44" rx="6"/>
+  <text class="text" x="103.5" y="645">game / emulator</text>
+
+  <!-- Carol -->
+  <rect class="group" x="208" y="506" width="177" height="172" rx="10"/>
+  <text class="title" x="222" y="532">Browser of Carol</text>
+  <rect class="crypt" x="222" y="546" width="149" height="44" rx="6"/>
+  <text class="text" x="296.5" y="573">decrypts 🔓</text>
+  <path class="line" d="M296.5 590 L296.5 616" marker-end="url(#arrow)"/>
+  <rect class="node" x="222" y="618" width="149" height="44" rx="6"/>
+  <text class="text" x="296.5" y="645">game / emulator</text>
+
+  <text class="small" x="200" y="708">Over a direct link (WebRTC) the same</text>
+  <text class="small" x="200" y="729">sealed bytes go, without the relay.</text>
+</svg>

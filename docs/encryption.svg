@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="970" height="460" viewBox="0 0 970 460" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15">
   <title>Encryption with BlindSwitchClient: the browsers seal everything with keys that never leave them; the BlindSwitch relay only passes sealed data on</title>
-  <!-- Drawn after docs/encryption.mmd (the template): change both together. The same picture as BlindSwitch's "How it works", with encryption. -->
+  <!-- Drawn after docs/encryption.mmd (the template), upright version for phones: encryption-mobile.svg. Change all three together. The same picture as BlindSwitch's "How it works", with encryption. -->
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" fill="#8b93a5"/>
@@ -24,13 +24,14 @@
   <rect class="page" x="0" y="0" width="970" height="460" rx="12"/>
 
   <!-- Alice -->
-  <rect class="group" x="20" y="130" width="230" height="200" rx="10"/>
+  <rect class="group" x="20" y="130" width="230" height="216" rx="10"/>
   <text class="title" x="36" y="156">Browser of Alice</text>
   <rect class="node" x="45" y="172" width="180" height="44" rx="6"/>
   <text class="text" x="135" y="199">game / emulator</text>
-  <rect class="crypt" x="45" y="252" width="180" height="58" rx="6"/>
+  <rect class="crypt" x="45" y="252" width="180" height="76" rx="6"/>
   <text class="text" x="135" y="276">encrypts 🔒</text>
-  <text class="small" x="135" y="296">BlindSwitchClient, keys stay here</text>
+  <text class="small" x="135" y="296">BlindSwitchClient,</text>
+  <text class="small" x="135" y="314">keys stay here</text>
   <path class="line" d="M135 216 L135 250" marker-end="url(#arrow)"/>
 
   <!-- BlindSwitch -->
