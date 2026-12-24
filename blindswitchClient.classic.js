@@ -78,14 +78,32 @@ function solveProof(challenge, bits, done, alive) {
 // no header, CompressionStream: browsers and Node) when that makes them smaller; packed ones over PART bytes go in parts.
 const T_BIN = 1, T_Z = 2, T_ZPART = 3, T_ZBIN = 4, T_ZBINPART = 5, T_ALIVE = 6;   // T_ALIVE: sign of life, receivers drop it
 const PART = 15000, MAX_PARTS = 32;
+const WHOLE = 16000;                       // over this a message must go in parts: the relay (16 kB) closes the connection otherwise
+const MAX_INFLATED = 32 << 20;             // a few kB can unpack to gigabytes: nobody in the room may fill our memory
 const canPack = !!(globalThis.CompressionStream && globalThis.DecompressionStream && globalThis.Response);
 const pipe = (bytes, Ctor) => {
   const st = new Ctor('deflate-raw'), w = st.writable.getWriter();
   w.write(bytes).catch(() => {}); w.close().catch(() => {});
-  return new globalThis.Response(st.readable).arrayBuffer().then(b => new Uint8Array(b));
+  return st.readable;
 };
-const deflate = bytes => pipe(bytes, globalThis.CompressionStream);
-const inflate = bytes => pipe(bytes, globalThis.DecompressionStream);
+const deflate = bytes => new globalThis.Response(pipe(bytes, globalThis.CompressionStream)).arrayBuffer().then(b => new Uint8Array(b));
+async function inflate(bytes) {
+  const r = pipe(bytes, globalThis.DecompressionStream).getReader(), chunks = [];
+  let len = 0, p = 0;
+  for (;;) {
+    const { done, value } = await r.read();
+    if (done) break;
+    len += value.length;
+    if (len > MAX_INFLATED) { r.cancel().catch(() => {}); throw new Error('unpacked message too long'); }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(len);
+  for (const x of chunks) { out.set(x, p); p += x.length; }
+  return out;
+}
+
+// Calls a callback of the game. An error in it shows up in the console and does not disturb the connection.
+const callGame = (f, ...args) => { if (f) try { f(...args); } catch (e) { console.error(e); } };
 
 // ---------- Connection ----------
 // o: { url, room, name, pack (default true), packMin (default 90), alive (default 240000), status(code, bits), joined(c),
@@ -111,15 +129,15 @@ function relay(o) {
   try { ws = new WebSocket(o.url.replace(/\/+$/, '') + '/v1'); }
   catch { setTimeout(() => end({ code: 'connect', message: 'Could not reach the multiplayer server' }), 0); return c; }
   ws.binaryType = 'arraybuffer';
-  const raw = obj => { const s = JSON.stringify(obj); c.sent += s.length; lastOut = Date.now(); ws.send(s); };
-  const enter = pow => raw(Object.assign({ type: 'enter', room: o.room, name: o.name || 'Player' }, pow === undefined ? {} : { pow }));
+  const raw = s => { c.sent += s.length; lastOut = Date.now(); ws.send(s); };
+  const enter = pow => raw(JSON.stringify(Object.assign({ type: 'enter', room: o.room, name: o.name || 'Player' }, pow === undefined ? {} : { pow })));
   const open = () => !closed && ws.readyState === 1;
 
   const later = f => { inQ = inQ.then(() => (closed ? null : f())).catch(() => {}); };
   const deliver = (from, tag, body) => {
-    if (tag === T_BIN) later(() => { if (o.bin) o.bin(from, body); });
-    else if (tag === T_Z) later(() => inflate(body).then(b => { if (!closed && o.msg) o.msg(from, JSON.parse(new TextDecoder().decode(b))); }));
-    else if (tag === T_ZBIN) later(() => inflate(body).then(b => { if (!closed && o.bin) o.bin(from, b); }));
+    if (tag === T_BIN) later(() => callGame(o.bin, from, body));
+    else if (tag === T_Z) later(() => inflate(body).then(b => { if (!closed) callGame(o.msg, from, JSON.parse(new TextDecoder().decode(b))); }));
+    else if (tag === T_ZBIN) later(() => inflate(body).then(b => { if (!closed) callGame(o.bin, from, b); }));
   };
   ws.onmessage = ev => {
     if (closed) return;
@@ -153,7 +171,7 @@ function relay(o) {
     }
     else if (m.type === 'joined') { c.peer = m.peer; c.host = m.host; c.num = m.num || 0; entered = true; if (o.joined) o.joined(c); }
     else if (m.type === 'members') { c.host = m.host; c.members = m.members || []; if (o.members) o.members(c.members, m.host); }
-    else if (m.type === 'msg') { const from = m.from, d = m.data; later(() => { if (o.msg) o.msg(from, d); }); }   // after packed ones still unpacking
+    else if (m.type === 'msg') { const from = m.from, d = m.data; later(() => callGame(o.msg, from, d)); }   // after packed ones still unpacking
     else if (m.type === 'error' || m.type === 'bye') end({ code: m.code, message: m.message });
   };
   ws.onerror = () => {};
@@ -178,10 +196,11 @@ function relay(o) {
     }, Math.max(10, Math.min(60000, alive / 4)));
     if (aliveTimer.unref) aliveTimer.unref();   // Node: do not keep the process alive
   }
-  // Packed, when smaller; over PART bytes in parts. ok(z): is the packed form worth it?
+  // A packed message, over PART bytes in parts
   const packed = (z, whole, part, to) => {
     if (z.length <= PART) { tagged(whole, z, to); return; }
     const n = Math.ceil(z.length / PART), id = ++seq & 65535;
+    if (n > MAX_PARTS) { console.warn(`BlindSwitchClient: message too long, not sent (${z.length} bytes packed, at most ${PART * MAX_PARTS})`); return; }
     for (let i = 0; i < n; i++) {
       const p = z.subarray(i * PART, (i + 1) * PART), b = new Uint8Array(4 + p.length);
       b[0] = id >> 8; b[1] = id & 255; b[2] = i; b[3] = n; b.set(p, 4);
@@ -191,15 +210,16 @@ function relay(o) {
   const queue = f => { outQ = outQ.then(() => (open() ? f() : null)).catch(() => {}); };
   c.send = (data, to) => {
     if (!open()) return;
-    const s = JSON.stringify(data), plain = () => raw({ type: 'msg', to: to || 0, data });
-    if (!pack || s.length < packMin) { queue(plain); return; }
-    queue(() => deflate(new TextEncoder().encode(s)).then(z => { if (!open()) return; if (z.length + 5 < s.length + 30) packed(z, T_Z, T_ZPART, to); else plain(); }, plain));
+    const s = JSON.stringify(data), plain = () => raw(`{"type":"msg","to":${to || 0},"data":${s}}`);   // the text of now: the game may change data later
+    const utf8 = s.length * 3 > WHOLE || (pack && s.length >= packMin) ? new TextEncoder().encode(s) : null, big = canPack && utf8 && utf8.length > WHOLE;
+    if (!big && (!pack || s.length < packMin)) { queue(plain); return; }
+    queue(() => deflate(utf8).then(z => { if (!open()) return; if (big || z.length + 5 < s.length + 30) packed(z, T_Z, T_ZPART, to); else plain(); }, plain));
   };
   c.sendBin = (bytes, to) => {
     if (!open()) return;
-    const copy = bytes.slice();                 // the caller may reuse its buffer while packing runs
-    if (!pack || copy.length < packMin) { queue(() => tagged(T_BIN, copy, to)); return; }
-    queue(() => deflate(copy).then(z => { if (!open()) return; if (z.length < copy.length) packed(z, T_ZBIN, T_ZBINPART, to); else tagged(T_BIN, copy, to); }, () => tagged(T_BIN, copy, to)));
+    const copy = bytes.slice(), big = canPack && copy.length > WHOLE;   // a copy: the caller may reuse its buffer while packing runs
+    if (!big && (!pack || copy.length < packMin)) { queue(() => tagged(T_BIN, copy, to)); return; }
+    queue(() => deflate(copy).then(z => { if (!open()) return; if (big || z.length < copy.length) packed(z, T_ZBIN, T_ZBINPART, to); else tagged(T_BIN, copy, to); }, () => tagged(T_BIN, copy, to)));
   };
   c.close = () => {
     if (closed) return;
@@ -365,7 +385,10 @@ function connectDirect(o) {
 
   // ---------- sending ----------
   function out(L, item) {                                   // item: { data } or { bytes }
-    if (L.state === 'wait') { L.queue.push(item); return; }
+    if (L.state === 'wait') {                               // a copy: the game may change its object or buffer until it goes out
+      L.queue.push(item.bytes ? { bytes: item.bytes.slice() } : { data: JSON.parse(JSON.stringify(item.data)) });
+      return;
+    }
     if (L.state === 'direct') {
       try {
         if (item.bytes) { L.dc.send(item.bytes); extraSent += item.bytes.length; }
@@ -478,6 +501,9 @@ const fromHex = h => Uint8Array.from(h.match(/../g) || [], x => parseInt(x, 16))
 const b64 = b => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = t => { const s = atob(t), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
 
+// At most 32 characters (whole ones, not halves of an emoji), as on the relay
+const cleanName = name => [...String(name || '').trim()].slice(0, 32).join('') || 'Player';
+
 /** The room name as it is compared: printable, spaces collapsed (case is ignored as well). */
 const cleanRoomName = name => String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().replace(/\s+/g, ' ');
 
@@ -574,7 +600,7 @@ async function safetyCode(epoch, round, numbers) {
 // direct links) with the same interface. Result: like connect(), plus safetyCode, room (cleaned name), ready(peer),
 // and the counters rejected (could not be opened) and replayed (opened but old, sent again or from an unknown session).
 function connectSecure(o, base) {
-  const name = String(o.name || 'Player').trim().slice(0, 32) || 'Player', nameBytes = enc.encode(name);
+  const name = cleanName(o.name), nameBytes = enc.encode(name);
   const pack = o.pack !== false && canPack, packMin = o.packMin || 90;
   let partId = 0; const parts = {};
   const session = random(SEQ), sessionHex = hex(session);
@@ -626,6 +652,7 @@ function connectSecure(o, base) {
       if (!live()) return;
       if (b.length <= PART_SIZE) { inner.sendBin(b, to); return; }
       const n = Math.ceil(b.length / PART_SIZE), id = ++partId & 65535;
+      if (n > MAX_PARTS) { console.warn(`BlindSwitchClient: message too long, not sent (${b.length} bytes sealed, at most ${PART_SIZE * MAX_PARTS})`); return; }
       for (let i = 0; i < n; i++) {
         const piece = b.subarray(i * PART_SIZE, (i + 1) * PART_SIZE), out = new Uint8Array(5 + piece.length);
         out[0] = PART; out[1] = id >> 8; out[2] = id & 255; out[3] = i; out[4] = n; out.set(piece, 5);
@@ -676,7 +703,7 @@ function connectSecure(o, base) {
     c.members = relayMembers.filter(m => m.peer === inner.peer || c.ready(m.peer))
       .map(m => ({ ...m, name: m.peer === inner.peer ? name : senders.get(m.peer).name }));
     const sig = host + '|' + c.members.map(m => m.peer + ':' + m.name).join(',');
-    if (sig !== shown) { shown = sig; if (o.members) o.members(c.members, host); }
+    if (sig !== shown) { shown = sig; callGame(o.members, c.members, host); }
     updateSafetyCode();
   }
 
@@ -741,8 +768,8 @@ function connectSecure(o, base) {
       const keys = Object.keys(parts); if (keys.length > 16) delete parts[keys[0]];
       return;
     }
-    const json = plain => { let d; try { d = JSON.parse(dec.decode(plain)); } catch { return; } if (o.msg) o.msg(from, d); };
-    const bin = plain => { if (o.bin) o.bin(from, plain); };
+    const json = plain => { let d; try { d = JSON.parse(dec.decode(plain)); } catch { return; } callGame(o.msg, from, d); };
+    const bin = plain => callGame(o.bin, from, plain);
     if (tag === HS) inOrder(() => openHandshake(from, body));
     else if (tag === MSG) inOrder(() => openFromSender(from, 'm', body, json));
     else if (tag === BIN) inOrder(() => openFromSender(from, 'p', body, bin));
@@ -826,7 +853,7 @@ function connectSecure(o, base) {
     const plain = await s.pair.open(unb64(String(d.box || '')), context('k', fromHex(sess), fromHex(sessionHex)));
     if (plain.length < 32) return;
     s.cipher = new Cipher(await importAes(plain.subarray(0, 32)));
-    s.name = dec.decode(plain.subarray(32)).trim().slice(0, 32) || 'Player';
+    s.name = cleanName(dec.decode(plain.subarray(32)));
     s.fails = 0;
     checkReady(s);
   }
@@ -841,7 +868,7 @@ function connectSecure(o, base) {
   function showCode(code) {
     if (code === c.safetyCode) return;
     c.safetyCode = code;
-    if (o.safety) o.safety(code);
+    callGame(o.safety, code);
   }
   function updateSafetyCode() {
     sasNext(async () => {
@@ -941,7 +968,7 @@ return { connectSecure, roomSecrets, cleanRoomName, ROUNDS };
 
 
 
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 
 
 function connect(o) {

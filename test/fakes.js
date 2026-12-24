@@ -29,10 +29,10 @@ export function makeRelay(opts = {}) {
       }
     };
     x.c = { peer: ++next, host: 0, num: x.num, members: [], sent: 0, received: 0,
-      send: (data, t) => to(t, y => y.o.msg && y.o.msg(x.c.peer, JSON.parse(JSON.stringify(data)))),
+      send: (data, t) => { const s = JSON.stringify(data); to(t, y => y.o.msg && y.o.msg(x.c.peer, JSON.parse(s))); },   // the state at the call, like relay.js
       sendBin: (b, t) => {
-        if (!tap) { binTo(b, t); return; }
         const copy = b.slice();
+        if (!tap) { binTo(copy, t); return; }
         x.up = x.up.then(() => tap.up(x, copy, t)).then(r => { if (r) binTo(r, t); }).catch(() => {});
       },
       close: () => { x.gone = true; tell(o.room); } };

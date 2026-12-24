@@ -254,3 +254,27 @@ test('long messages go in parts, packed when that helps', async () => {
   assert.ok(relay.wire.every(w => w.length <= 16000), 'every message under the relay limit');
   a.c.close(); b.c.close();
 });
+
+test('names: 32 characters, an emoji is never cut in half', async () => {
+  const relay = makeRelay(), long = 'x'.repeat(31) + '🎮🎮';
+  const a = player(relay, long), b = player(relay, 'Bob');
+  assert.ok(await seen(a, 2) && await seen(b, 2));
+  assert.deepEqual(b.members, ['Bob', 'x'.repeat(31) + '🎮']);
+  a.c.close(); b.c.close();
+});
+
+test('an error in the callback of the game is reported and not counted as a forged message', async () => {
+  const relay = makeRelay(), err = console.error, errors = [];
+  console.error = e => errors.push(e.message);
+  try {
+    const a = player(relay, 'Alice'), b = player(relay, 'Bob');
+    const push = b.got.push;
+    b.got.push = x => { if (x === 'm1') throw new Error('bug in the game'); return push.call(b.got, x); };
+    assert.ok(await seen(a, 2) && await seen(b, 2));
+    a.c.send({ i: 1 }); a.c.send({ i: 2 });
+    assert.ok(await until(() => b.got.length === 1));
+    assert.equal(b.c.rejected, 0);
+    a.c.close(); b.c.close();
+  } finally { console.error = err; }
+  assert.deepEqual(errors, ['bug in the game']);
+});

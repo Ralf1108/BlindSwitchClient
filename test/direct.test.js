@@ -116,3 +116,22 @@ test('extra fields of the relay connection, like num, show through', async () =>
   assert.equal(a.num, 7);
   a.close();
 });
+
+test('messages held back during the switch go out as they were at the call', async () => {
+  const relay = makeRelay(), RTC = makeRTC(), got = [];
+  const a = connect({ connect: relay.connect, RTC });
+  const b = connect({ connect: relay.connect, RTC, msg: (f, d) => got.push(d.i), bin: (f, x) => got.push(x[0]) });
+  const buf = new Uint8Array(1), state = { i: 0 }, want = [];
+  await sleep(20);
+  for (let i = 0; i < 100; i++) {                           // one buffer and one object, used again for every message
+    buf[0] = i; a.sendBin(buf); buf[0] = 255;
+    state.i = i; a.send(state); state.i = -1;
+    want.push(i, i);
+    await sleep(2);
+  }
+  await sleep(100);
+  assert.equal(a.direct(b.peer), true);
+  assert.deepEqual(got.slice(-150), want.slice(-150));
+  assert.ok(!got.includes(255) && !got.includes(-1));
+  a.close(); b.close();
+});

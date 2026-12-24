@@ -54,9 +54,9 @@ The relay is always needed to meet: the devices exchange their addresses through
 right away; as soon as a direct link stands (usually under a second), they switch over without losing or reordering
 anything. If a direct link breaks, messages continue via the relay.
 
-No dependencies, no build step: plain ES modules. Size: about 55 kB, 18 kB as the browser downloads it (gzip), not minified
+No dependencies, no build step: plain ES modules. Size: about 58 kB, 19 kB as the browser downloads it (gzip), not minified
 (without encryption `secure.js` is still loaded, but does nothing). Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
-tested with BlindSwitch 1.0.5.
+tested with BlindSwitch 1.1.1.
 
 ## Which stage is in use?
 
@@ -88,7 +88,7 @@ Get the files from a [release](https://github.com/Ralf1108/BlindSwitchClient/rel
 with checksum), from the repository, or straight from a CDN, pinned to a version:
 
 ```js
-import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.7.0/connect.js';
+import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.7.1/connect.js';
 ```
 
 There is no npm package (yet): no dependencies, no build step, so copying is all it takes.
@@ -158,8 +158,10 @@ A page that cannot use modules (for example a game that must also run from `file
 On the relay every message costs: delay, the relay's data limits, and traffic on the server. So `relay.js` packs:
 
 - A text message (JSON) of at least `packMin` characters, or a binary one of at least `packMin` bytes, is packed with
-  Deflate (`CompressionStream('deflate-raw')`). The packed form is sent only if it is smaller; otherwise the message goes as it is.
-- A packed message over 15 000 bytes goes in parts (up to 32) and is put together again on arrival. That keeps even
+  Deflate (`CompressionStream('deflate-raw')`). The packed form is sent only if it is smaller; otherwise the message goes as it is. Over 16 000 bytes
+  it is always sent packed and in parts, also with `pack: false`: the relay closes the connection on a message over 16 kB.
+- A packed message over 15 000 bytes goes in parts (up to 32, with a password 64) and is put together again on arrival.
+  A longer one is not sent (a warning in the console). That keeps even
   long messages under BlindSwitch's 16 kB limit, for example a whole game state for a player who joins.
 - Text and binary messages share one queue each way, so a short message never overtakes a long one that is still being packed.
 - Packing costs very little: measured on CouchFight's game states, about 35 µs per message. It saved 15–25 % on small
@@ -188,7 +190,7 @@ that 1.4.x drops.
 | `wait` | `4000` | ms a partner gets to confirm the switch to a direct link, then it stays on the relay |
 | `RTC` | browser's `RTCPeerConnection` | another implementation (tests); without one, everything goes via the relay |
 | `connect` | `relay.js` | another relay connection with the same interface (tests) |
-| `pack` | `true` | `false`: never pack on the relay |
+| `pack` | `true` | `false`: do not pack on the relay (only messages over its 16 kB limit still go packed, in parts) |
 | `packMin` | `90` | messages shorter than this (characters or bytes) are not packed |
 | `alive` | `240000` | ms without anything sent over the relay after which a 6-byte sign of life goes to the room, so the relay does not close it while all partners talk directly; `0`: never |
 | `part` | `16000` | over a direct link, longer text messages go in parts of this many characters |
@@ -328,8 +330,7 @@ nic.onSend = frame => lan?.send(frame);                 // every frame the emula
   hands its own machine `<net>.<9 + num>/24`, so the machines of a room never get the same address and nobody has to
   be the master: whoever leaves, the others keep their addresses. Lease 24 h, subnet mask only (no router, no DNS).
 - **The relay sees no MAC or IP address.** The frames are ordinary binary messages to one member or to everybody; with
-  a password they are sealed whole. Over direct links they do not pass the relay at all. (BlindSwitch's own Ethernet
-  port switches by MAC address and needs them in plain text; this does not use it.)
+  a password they are sealed whole. Over direct links they do not pass the relay at all.
 - **Member ids are yours.** `receive(from, …)`, `send(to, …)` and `keep(ids)` take whatever id the game uses for a
   member: the peer, or a stable id of its own (RunThemAll keeps a player's first peer after a lost connection).
 - Options: `net` (first three bytes of the /24, default `'192.168.77'`), `dhcp: false` (switch only, the machines
@@ -373,8 +374,11 @@ has on the internet. They see the device's public IP address, nothing else; no g
   - per address (all players behind one router together) 200 MB an hour, or the address is banned. A game state at
     30 frames a second to 7 players reaches that quickly: keep relay traffic small, it is only the fallback.
   - Details: [BlindSwitch: Protection against abuse](https://github.com/Ralf1108/Blindswitch/blob/main/docs/protection.md).
-- Binary messages are not split over a direct link; keep them under 64 kB. On the relay, a message that cannot be
-  packed (`pack: false`, or no `CompressionStream`) must stay under 16 kB.
+- Binary messages are not split over a direct link; keep them under 64 kB. On the relay, without
+  `CompressionStream` (old browsers) and without a password, a message must stay under 16 kB.
+- When a direct link breaks, messages that were on their way over it at that moment can be lost; the next ones go via
+  the relay. A game that needs every message confirms them itself.
+- A packed message that unpacks to more than 32 MB is dropped: nobody in the room can fill another one's memory.
 - Firefox on Android does not resolve the `.local` names of other devices, as far as known; between such devices a link in
   the same WiFi takes stage 2 (with STUN) or stays on the relay (without).
 - `lan` means "the link uses a local address", not strictly "the same WiFi": a VPN or two browser windows on one
@@ -406,6 +410,7 @@ runs all tests on every push and pull request.
 
 | Version | Change |
 |---|---|
+| 1.7.1 | Fixes: data over 16 kB that does not pack well (or with `pack: false`) goes in parts instead of making the relay close the connection; an object or buffer changed right after `send`/`sendBin` no longer changes the message; names are cut at 32 whole characters; errors in the game's callbacks show in the console; packed messages that unpack to over 32 MB are dropped. Wire format and interface as in 1.7.0 |
 | 1.7.0 | Optional `ethernet.js`: a virtual Ethernet LAN on top of a room (switch by MAC address in the browser, DHCP and ARP answered locally), moved here from RunThemAll; `BlindSwitch.Ethernet` in the classic script. Nothing else changes: wire format and interface as in 1.6.0 |
 | 1.6.0 | End-to-end encryption with the option `password` (`secure.js`): sealed data, keys per connection, names under the ECDH pair keys, new keys when a member leaves or joins, safety code; `status('proof', bits)`. Without a password the wire format is that of 1.5.0; with one it is new (and so is the room id) |
 | 1.5.0 | Sign of life over the relay (option `alive`, default 4 minutes): a room where all partners talk directly is no longer closed after 15 minutes. Wire format compatible with 1.4.x (a new tag that 1.4.x drops) |

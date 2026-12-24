@@ -1,5 +1,5 @@
 # A tag v* (e.g. v1.6.0) publishes a GitHub release: first all tests (test.yml, also against a real relay), then a ZIP
-# with the four modules, the classic script, LICENSE and README, its checksum, and the line of the README's version
+# with the five modules, the classic script, LICENSE and README, its checksum, and the line of the README's version
 # table as notes. The tag must match VERSION in connect.js and package.json (tools/release.mjs checks it).
 name: Release
 

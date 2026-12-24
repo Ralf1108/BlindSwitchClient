@@ -152,7 +152,10 @@ export function connectDirect(o) {
 
   // ---------- sending ----------
   function out(L, item) {                                   // item: { data } or { bytes }
-    if (L.state === 'wait') { L.queue.push(item); return; }
+    if (L.state === 'wait') {                               // a copy: the game may change its object or buffer until it goes out
+      L.queue.push(item.bytes ? { bytes: item.bytes.slice() } : { data: JSON.parse(JSON.stringify(item.data)) });
+      return;
+    }
     if (L.state === 'direct') {
       try {
         if (item.bytes) { L.dc.send(item.bytes); extraSent += item.bytes.length; }

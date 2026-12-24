@@ -14,7 +14,7 @@ test('SHA-256, room id and proof of work', async () => {
 });
 
 // ---------- the connection against a fake BlindSwitch (WebSocket replaced) ----------
-import { connect as relayConnect, canPack } from '../relay.js';
+import { connect as relayConnect, canPack, deflate, inflate } from '../relay.js';
 
 // A tiny BlindSwitch: one room, forwards text messages as { type: 'msg', from, data } and binary [to][payload] as [from][payload].
 function fakeServer() {
@@ -114,4 +114,48 @@ test('relay: no sign of life while messages flow, alone, or with alive: 0', asyn
   await sleep(120);
   assert.equal(srv.stats().frames - f0, 0, 'alone in the room: nothing to keep alive');
   solo.close();
+});
+
+const random = n => { const b = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536)); return b; };
+
+test('relay: what cannot be packed smaller still goes in parts when it is over the 16 kB limit', async () => {
+  for (const pack of [true, false]) {
+    const { a, b, got } = await pair({ pack });
+    const bin = random(40000), text = { s: 'ä€'.repeat(5000) };   // 25 kB as UTF-8, only 10 000 characters
+    a.sendBin(bin); a.send(text); a.send({ end: 1 });
+    await sleep(200);
+    assert.deepEqual(got.b, [['bin', [...bin]], ['msg', text], ['msg', { end: 1 }]], `pack: ${pack}`);
+    a.close(); b.close();
+  }
+});
+
+test('relay: a message is sent as it was at the call, the game may change the object right after', async () => {
+  const { a, b, got } = await pair();
+  const small = { x: 1 };
+  a.send({ s: 'abc'.repeat(200) }); a.send(small); small.x = 2;
+  await sleep(100);
+  assert.deepEqual(got.b[1], ['msg', { x: 1 }]);
+  a.close(); b.close();
+});
+
+test('relay: an error in the callback of the game is reported, later messages still arrive', async () => {
+  const srv = fakeServer(), saved = globalThis.WebSocket, err = console.error, seen = [], got = [];
+  globalThis.WebSocket = srv.WS; console.error = e => seen.push(e.message);
+  try {
+    const a = relayConnect({ url: 'ws://x', room: 'r' });
+    const b = relayConnect({ url: 'ws://x', room: 'r', msg: (f, d) => { if (d.i === 1) throw new Error('bug in the game'); got.push(d.i); } });
+    await sleep(30);
+    a.send({ i: 1 }); a.send({ i: 2 });
+    await sleep(50);
+    a.close(); b.close();
+  } finally { console.error = err; globalThis.WebSocket = saved; }
+  assert.deepEqual(seen, ['bug in the game']);
+  assert.deepEqual(got, [2]);
+});
+
+test('relay: a packed message that unpacks to a huge one is dropped', async () => {
+  const bomb = await deflate(new Uint8Array(40 << 20));
+  assert.ok(bomb.length < 100000);
+  await assert.rejects(inflate(bomb), /too long/);
+  assert.equal((await inflate(await deflate(new Uint8Array(1 << 20)))).length, 1 << 20);
 });

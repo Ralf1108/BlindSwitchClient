@@ -29,7 +29,7 @@
 //   the relay's 16 kB limit (the relay below cannot pack or split what is sealed)
 // seq counts per connection (top bit: for one member only); a receiver takes only higher numbers (replay protection).
 
-import { deflate, inflate, canPack } from './relay.js';
+import { deflate, inflate, canPack, callGame } from './relay.js';
 
 export const ROUNDS = 600000;              // OWASP recommendation for PBKDF2-SHA256; every guess costs twice that
 const LABEL = 'BlindSwitchClient secure v1';
@@ -43,6 +43,9 @@ const hex = b => Array.from(new Uint8Array(b), v => v.toString(16).padStart(2, '
 const fromHex = h => Uint8Array.from(h.match(/../g) || [], x => parseInt(x, 16));
 const b64 = b => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = t => { const s = atob(t), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
+
+// At most 32 characters (whole ones, not halves of an emoji), as on the relay
+const cleanName = name => [...String(name || '').trim()].slice(0, 32).join('') || 'Player';
 
 /** The room name as it is compared: printable, spaces collapsed (case is ignored as well). */
 export const cleanRoomName = name => String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().replace(/\s+/g, ' ');
@@ -140,7 +143,7 @@ export async function safetyCode(epoch, round, numbers) {
 // direct links) with the same interface. Result: like connect(), plus safetyCode, room (cleaned name), ready(peer),
 // and the counters rejected (could not be opened) and replayed (opened but old, sent again or from an unknown session).
 export function connectSecure(o, base) {
-  const name = String(o.name || 'Player').trim().slice(0, 32) || 'Player', nameBytes = enc.encode(name);
+  const name = cleanName(o.name), nameBytes = enc.encode(name);
   const pack = o.pack !== false && canPack, packMin = o.packMin || 90;
   let partId = 0; const parts = {};
   const session = random(SEQ), sessionHex = hex(session);
@@ -192,6 +195,7 @@ export function connectSecure(o, base) {
       if (!live()) return;
       if (b.length <= PART_SIZE) { inner.sendBin(b, to); return; }
       const n = Math.ceil(b.length / PART_SIZE), id = ++partId & 65535;
+      if (n > MAX_PARTS) { console.warn(`BlindSwitchClient: message too long, not sent (${b.length} bytes sealed, at most ${PART_SIZE * MAX_PARTS})`); return; }
       for (let i = 0; i < n; i++) {
         const piece = b.subarray(i * PART_SIZE, (i + 1) * PART_SIZE), out = new Uint8Array(5 + piece.length);
         out[0] = PART; out[1] = id >> 8; out[2] = id & 255; out[3] = i; out[4] = n; out.set(piece, 5);
@@ -242,7 +246,7 @@ export function connectSecure(o, base) {
     c.members = relayMembers.filter(m => m.peer === inner.peer || c.ready(m.peer))
       .map(m => ({ ...m, name: m.peer === inner.peer ? name : senders.get(m.peer).name }));
     const sig = host + '|' + c.members.map(m => m.peer + ':' + m.name).join(',');
-    if (sig !== shown) { shown = sig; if (o.members) o.members(c.members, host); }
+    if (sig !== shown) { shown = sig; callGame(o.members, c.members, host); }
     updateSafetyCode();
   }
 
@@ -307,8 +311,8 @@ export function connectSecure(o, base) {
       const keys = Object.keys(parts); if (keys.length > 16) delete parts[keys[0]];
       return;
     }
-    const json = plain => { let d; try { d = JSON.parse(dec.decode(plain)); } catch { return; } if (o.msg) o.msg(from, d); };
-    const bin = plain => { if (o.bin) o.bin(from, plain); };
+    const json = plain => { let d; try { d = JSON.parse(dec.decode(plain)); } catch { return; } callGame(o.msg, from, d); };
+    const bin = plain => callGame(o.bin, from, plain);
     if (tag === HS) inOrder(() => openHandshake(from, body));
     else if (tag === MSG) inOrder(() => openFromSender(from, 'm', body, json));
     else if (tag === BIN) inOrder(() => openFromSender(from, 'p', body, bin));
@@ -392,7 +396,7 @@ export function connectSecure(o, base) {
     const plain = await s.pair.open(unb64(String(d.box || '')), context('k', fromHex(sess), fromHex(sessionHex)));
     if (plain.length < 32) return;
     s.cipher = new Cipher(await importAes(plain.subarray(0, 32)));
-    s.name = dec.decode(plain.subarray(32)).trim().slice(0, 32) || 'Player';
+    s.name = cleanName(dec.decode(plain.subarray(32)));
     s.fails = 0;
     checkReady(s);
   }
@@ -407,7 +411,7 @@ export function connectSecure(o, base) {
   function showCode(code) {
     if (code === c.safetyCode) return;
     c.safetyCode = code;
-    if (o.safety) o.safety(code);
+    callGame(o.safety, code);
   }
   function updateSafetyCode() {
     sasNext(async () => {
