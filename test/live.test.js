@@ -36,7 +36,9 @@ function player(room, name, extra = {}) {
   return p;
 }
 const both = async (ps, n) => {
-  if (await until(() => ps.every(p => p.c.members.length === n))) return true;
+  const all = () => ps.every(p => p.c.members.length === n);
+  await until(() => all() || ps.some(p => p.closed));       // closed (no relay there, refused): say so at once
+  if (all()) return true;
   const why = ps.map(p => p.closed ? `${p.closed.code}: ${p.closed.message}` : `${p.c.members.length} members`).join(' | ');
   assert.fail(`not all in the room: ${why}`);
 };
