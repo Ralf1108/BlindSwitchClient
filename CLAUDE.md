@@ -15,13 +15,13 @@ Everything about use and behaviour is in [README.md](README.md).
 | `test/` | `node --test` with a fake relay and a fake WebRTC; `npm test` also checks that the classic file is up to date. `live.test.js`: against a real relay (env `RELAY`, else skipped; settings `relay.config.json`, port 8091); `attacker.js`: the man in the middle for both |
 | `.github/workflows/test.yml` | all tests on every push and pull request, with a relay built from the BlindSwitch repository |
 | `.github/workflows/release.yml`, `tools/release.mjs` | a tag `v*` publishes a GitHub release (tests first, ZIP, checksums, notes from the README) |
-| `docs/` | README pictures in dark colors (like BlindSwitch and the portfolio page). `connect-flow.svg` is generated from `connect-flow.mmd` with mermaid-cli and `mermaid.json` (see below). `how-it-works.svg` is drawn by hand after `how-it-works.mmd` (Mermaid lays this one out badly): change both together. `encryption.svg` (under "Encryption") is drawn by hand after `encryption.mmd`, like its upright version for phones `encryption-mobile.svg` (the README picks it with `<picture>` below 600 px; change all three together): BlindSwitch's "How it works" picture with the encryption added (BlindSwitch's own picture leaves it out); keep the two alike. No Mermaid blocks in the README (GitHub adds zoom buttons and follows the light theme). |
+| `docs/` | README pictures in dark colors (like BlindSwitch and the portfolio page). `connect-flow.svg` is generated from `connect-flow.mmd` with mermaid-cli and `mermaid.json` (see below). `how-it-works.svg` and its upright version for phones `how-it-works-mobile.svg` are drawn by hand after `how-it-works.mmd` (Mermaid lays this one out badly): change all three together. `encryption.svg` (under "Encryption") is drawn by hand after `encryption.mmd`, like its upright version for phones `encryption-mobile.svg` (the README picks it with `<picture>` below 600 px; change all three together): BlindSwitch's "How it works" picture with the encryption added (BlindSwitch's own picture leaves it out); keep the two alike. No Mermaid blocks in the README (GitHub adds zoom buttons and follows the light theme). |
 
 ## Rules
 
 - Plain ES modules, no dependencies, no build step, no DOM. Must run in the browser and in Node (tests).
 - English everywhere (code, comments, docs, commits), like BlindSwitch.
-- Games copy the four files; keep their interface stable. On any change raise `VERSION` in `connect.js` and `package.json`
+- Games copy the four modules (and `ethernet.js` if they need it) or the classic script; keep their interface stable. On any change raise `VERSION` in `connect.js` and `package.json`
   (semver: interface change = major, new feature = minor) and add a line to the table "Versions" in the README.
 - One relay per connection (`url`), no list of relays: all players of a room must meet on the same relay. A game that
   wants several relays picks one and shares it with the room code.

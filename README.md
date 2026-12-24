@@ -36,7 +36,7 @@ and by [RunThemAll](https://github.com/Ralf1108/RunThemAll) for emulators in one
 
 ## Who talks to whom
 
-<a href="docs/how-it-works.svg"><img src="docs/how-it-works.svg" width="720" alt="Phone A and laptop B in the same WiFi link up directly, phone C on mobile data directly over the internet; the BlindSwitch relay is the meeting point and the fallback"></a>
+<a href="docs/how-it-works.svg"><picture><source media="(max-width: 600px)" srcset="docs/how-it-works-mobile.svg"><img src="docs/how-it-works.svg" width="720" alt="Phone A and laptop B in the same WiFi link up directly, phone C on mobile data directly over the internet; the BlindSwitch relay is the meeting point and the fallback"></picture></a>
 
 ## What happens when a game connects
 
