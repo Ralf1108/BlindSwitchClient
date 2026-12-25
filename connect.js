@@ -11,7 +11,8 @@
 //                  callback safety(code) and c.safetyCode: the safety code the players can compare
 //   retry: true    keeps trying to enter the room and comes back after a lost connection (below: connectRetry);
 //                  callback lost(why) when it is lost, joined(c, true) when it is back, closed(why) only when it is over
-// Result c: { peer, host, members, sent, received, send(data, to), sendBin(bytes, to), close(), direct(peer), lan(peer), paths(), info(peer) }
+// Result c: { peer, host, members, sent, received, send(data, to), sendBin(bytes, to), close(), direct(peer), lan(peer), paths(), info(peer),
+//   way(peer): 'lan' | 'internet' | 'relay', ways(): { way, lan, internet, relay } for everybody }
 
 import { connect as relay, roomId, sha256, checkProof, solveProof, callGame } from './relay.js';
 import { connectDirect, STUN } from './direct.js';
@@ -21,7 +22,17 @@ export const VERSION = '1.8.0';
 export { roomId, sha256, checkProof, solveProof, STUN, relay, connectDirect, connectSecure, roomSecrets, cleanRoomName, ROUNDS };
 
 export function connect(o) {
-  return o.retry ? connectRetry(o, once) : once(o);
+  return withWays(o.retry ? connectRetry(o, once) : once(o));
+}
+// How the messages travel, as fixed values a game only has to translate.
+function withWays(c) {
+  c.way = peer => (c.lan(peer) ? 'lan' : c.direct(peer) ? 'internet' : 'relay');
+  c.ways = () => {                                                        // way: '' alone or not connected, 'mixed' if not all travel the same way
+    const p = c.paths(), n = { lan: p.lan, internet: p.direct - p.lan, relay: p.relay };
+    const used = Object.keys(n).filter(k => n[k]);
+    return { way: used.length > 1 ? 'mixed' : used[0] || '', ...n };
+  };
+  return c;
 }
 const once = o => (o.password ? connectSecure(o, plain) : plain(o));
 

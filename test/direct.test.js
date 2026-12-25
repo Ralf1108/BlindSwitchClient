@@ -79,6 +79,29 @@ test('lan() tells a direct link inside the local network from one across the int
   }
 });
 
+test('way() and ways() name how the messages travel', async () => {
+  for (const [opts, way] of [[{ way: 'host' }, 'lan'], [{ way: 'srflx' }, 'internet'], [{ never: true }, 'relay']]) {
+    for (const extra of [{}, { retry: true }, { room: 'r', password: 'p', rounds: 1000 }]) {
+      const relay = makeRelay(), RTC = makeRTC(opts), o = { connect: relay.connect, RTC, ...extra };
+      const a = connect(o);
+      await sleep(60);
+      assert.deepEqual(a.ways(), { way: '', lan: 0, internet: 0, relay: 0 }, 'alone');
+      const b = connect(o);
+      await sleep(400);
+      assert.equal(a.way(b.peer), way);
+      assert.deepEqual(a.ways(), { way, lan: 0, internet: 0, relay: 0, [way]: 1 });
+      if (way === 'lan' && !extra.password) {                             // a third one without WebRTC: only the relay reaches it
+        const d = connect({ ...o, RTC: null });
+        await sleep(60);
+        assert.deepEqual(a.ways(), { way: 'mixed', lan: 1, internet: 0, relay: 1 });
+        d.close();
+      }
+      a.close(); b.close();
+      if (extra.retry) assert.equal(a.ways().way, '', 'closed');
+    }
+  }
+});
+
 test('info() describes a link for troubleshooting', async () => {
   const relay = makeRelay(), RTC = makeRTC({ way: 'srflx' });
   const a = connect({ connect: relay.connect, RTC }), b = connect({ connect: relay.connect, RTC });

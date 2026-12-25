@@ -60,27 +60,31 @@ tested with BlindSwitch 1.1.1.
 
 ## Which stage is in use?
 
-`c.paths()` counts the other members by the way their messages take, `c.direct(peer)` and `c.lan(peer)` answer per member:
+`c.way(peer)` answers for one member, `c.ways()` for everybody. Both give fixed values, the game only translates them:
 
-| Stage | `direct(peer)` | `lan(peer)` | counted in `paths()` as |
-|---|---|---|---|
-| 1. Direct, same network | `true` | `true` | `direct` and `lan` |
-| 2. Direct, over the internet | `true` | `false` | `direct` only |
-| 3. Relay | `false` | `false` | `relay` |
+| Stage | `way(peer)` | counted in `ways()` as |
+|---|---|---|
+| 1. Direct, same network | `'lan'` | `lan` |
+| 2. Direct, over the internet | `'internet'` | `internet` |
+| 3. Relay | `'relay'` | `relay` |
 
-So stage 2 is `direct - lan`. A link starts on the relay and moves to stage 1 or 2 within about a second; `lan` is
-known a moment after `direct` (it is read from the WebRTC statistics). Poll `paths()` once a second to show it, for
-example in a lobby:
+`ways()` returns for example `{ way: 'mixed', lan: 1, internet: 0, relay: 1 }`. Its `way` is the value all members share,
+`'mixed'` if they differ, and `''` if nobody else is there (or the connection is down).
+
+A link starts on the relay and moves to stage 1 or 2 within about a second. A link in the same network can show as
+`'internet'` for a moment, until the WebRTC statistics are read. Poll `ways()` once a second to show it, for example in a lobby:
 
 ```js
+const LABEL = { lan: 'WiFi (direct)', internet: 'internet (direct)', relay: 'internet (via the server)' };
 function connectionLabel(c) {
-  const p = c.paths(), wifi = p.lan, web = p.direct - p.lan;
-  const parts = [[wifi, 'WiFi'], [web, 'internet, direct'], [p.relay, 'via the server']].filter(x => x[0]);
-  if (!parts.length) return '';                        // alone in the room
-  if (parts.length > 1) return 'Connection: mixed – ' + parts.map(x => `${x[0]} ${x[1]}`).join(', ');
-  return wifi ? 'Connection: WiFi (direct)' : web ? 'Connection: internet (direct)' : 'Connection: internet (via the server)';
+  const w = c.ways();
+  if (!w.way) return '';                               // alone in the room
+  if (w.way !== 'mixed') return 'Connection: ' + LABEL[w.way];
+  return 'Connection: mixed – ' + Object.keys(LABEL).filter(k => w[k]).map(k => `${w[k]} ${LABEL[k]}`).join(', ');
 }
 ```
+
+The older `c.direct(peer)`, `c.lan(peer)` and `c.paths()` (`{ direct, relay, lan }`, where `direct` includes `lan`) stay.
 
 ## Use
 
@@ -114,6 +118,8 @@ const c = connect({
 
 c.send({ hello: 1 });                         // to everybody else; c.send(data, peer) to one
 c.sendBin(new Uint8Array([1, 2, 3]));
+c.way(peer);                                  // 'lan', 'internet' or 'relay': how this partner is linked
+c.ways();                                     // { way: 'mixed', lan: 1, internet: 1, relay: 1 }: everybody
 c.paths();                                    // { direct: 2, relay: 1, lan: 1 }: partners per way
 c.direct(peer);                               // true if this partner is linked directly
 c.lan(peer);                                  // true if that direct link stays inside the local network
@@ -443,7 +449,7 @@ runs all tests on every push and pull request.
 
 | Version | Change |
 |---|---|
-| 1.8.0 | Option `retry`: keeps trying to enter while the relay wakes up, and comes back by itself after a lost connection or a restart of the relay (callback `lost`, `joined(c, back)`, `c.retrying`). Without it nothing changes; wire format as in 1.7.1 |
+| 1.8.0 | Option `retry`: keeps trying to enter while the relay wakes up, and comes back by itself after a lost connection or a restart of the relay (callback `lost`, `joined(c, back)`, `c.retrying`). `way(peer)` and `ways()`: how the messages travel, as fixed values (`lan`, `internet`, `relay`, `mixed`). Without `retry` nothing else changes; wire format as in 1.7.1 |
 | 1.7.1 | Fixes: data over 16 kB that does not pack well (or with `pack: false`) goes in parts instead of making the relay close the connection; an object or buffer changed right after `send`/`sendBin` no longer changes the message; names are cut at 32 whole characters; errors in the game's callbacks show in the console; packed messages that unpack to over 32 MB are dropped. Wire format and interface as in 1.7.0 |
 | 1.7.0 | Optional `ethernet.js`: a virtual Ethernet LAN on top of a room (switch by MAC address in the browser, DHCP and ARP answered locally), moved here from RunThemAll; `BlindSwitch.Ethernet` in the classic script. Nothing else changes: wire format and interface as in 1.6.0 |
 | 1.6.0 | End-to-end encryption with the option `password` (`secure.js`): sealed data, keys per connection, names under the ECDH pair keys, new keys when a member leaves or joins, safety code; `status('proof', bits)`. Without a password the wire format is that of 1.5.0; with one it is new (and so is the room id) |
