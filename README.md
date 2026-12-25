@@ -92,7 +92,7 @@ Get the files from a [release](https://github.com/Ralf1108/BlindSwitchClient/rel
 with checksum), from the repository, or straight from a CDN, pinned to a version:
 
 ```js
-import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.8.0/connect.js';
+import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.8.1/connect.js';
 ```
 
 There is no npm package (yet): no dependencies, no build step, so copying is all it takes.
@@ -160,7 +160,7 @@ Off by default: then the first failure ends in `closed`. With `retry: true` the 
 ```js
 const c = connect({
   url, room, password, name,
-  retry: true,                                // or { first: 150000, again: 600000, waits: [1000, 2000, …], idle: true }
+  retry: true,                                // or { first: 150000, again: 600000, waits: [1000, 2000, …], patience: 10000, idle: true }
   joined: (c, back) => {},                    // back: true when the connection was lost before
   lost: why => {},                            // show "connection lost, connecting again …"
   closed: why => {},                          // only when it is over: given up, or trying again makes no sense
@@ -173,10 +173,14 @@ c.retrying;                                   // true between lost() and the nex
 | `first` | `150000` | ms to try to enter for the first time: a relay that wakes up may refuse connections for a while |
 | `again` | `600000` | ms to try to come back after a lost connection; `Infinity`: for ever |
 | `waits` | 1, 2, 4, 8, 15, 30 s | ms before each attempt, the last one repeats; at most 5 s until the player is in the room for the first time. Up to a second is added at random, so that not everybody comes at the same moment |
+| `patience` | `10000` | ms to wait for the first word of the relay, then the next attempt starts at once. Each silent attempt in a row gets 5 s more, up to 30 s, for slow networks |
 | `idle` | `true` | `false`: a room the relay closed because nobody used it stays closed. Saves a sleeping relay from forgotten tabs |
 
 - **What is tried again:** the first time `connect`, `lost` and `restart`; once in the room also `idle`, `expired`, `full`,
   `busy`, `rate-limited` and `banned` (these four after at least 30 seconds). Anything else ends in `closed` at once.
+- **Why `patience`:** a connection that begins while a sleeping relay wakes up can hang although the relay is long awake
+  (seen on Azure Container Apps: 34 seconds). A browser opens only one WebSocket at a time to an address, so all other tabs
+  wait behind it.
 - When the relay has answered, an attempt gets up to a minute for the puzzle, also past `first` or `again`.
 - When the device is online again, the next attempt starts at once.
 - `c` stays the same object. While there is no connection `c.peer` is 0, `c.members` is empty and messages are dropped.
@@ -449,6 +453,7 @@ runs all tests on every push and pull request.
 
 | Version | Change |
 |---|---|
+| 1.8.1 | Fix for `retry`: a connection the relay does not answer is given up after 10 seconds and tried anew at once (`patience`), instead of waiting for it. Wire format and interface as in 1.8.0 |
 | 1.8.0 | Option `retry`: keeps trying to enter while the relay wakes up, and comes back by itself after a lost connection or a restart of the relay (callback `lost`, `joined(c, back)`, `c.retrying`). `way(peer)` and `ways()`: how the messages travel, as fixed values (`lan`, `internet`, `relay`, `mixed`). Without `retry` nothing else changes; wire format as in 1.7.1 |
 | 1.7.1 | Fixes: data over 16 kB that does not pack well (or with `pack: false`) goes in parts instead of making the relay close the connection; an object or buffer changed right after `send`/`sendBin` no longer changes the message; names are cut at 32 whole characters; errors in the game's callbacks show in the console; packed messages that unpack to over 32 MB are dropped. Wire format and interface as in 1.7.0 |
 | 1.7.0 | Optional `ethernet.js`: a virtual Ethernet LAN on top of a room (switch by MAC address in the browser, DHCP and ARP answered locally), moved here from RunThemAll; `BlindSwitch.Ethernet` in the classic script. Nothing else changes: wire format and interface as in 1.6.0 |

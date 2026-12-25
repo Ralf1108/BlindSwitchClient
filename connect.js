@@ -18,7 +18,7 @@ import { connect as relay, roomId, sha256, checkProof, solveProof, callGame } fr
 import { connectDirect, STUN } from './direct.js';
 import { connectSecure, roomSecrets, cleanRoomName, ROUNDS } from './secure.js';
 
-export const VERSION = '1.8.0';
+export const VERSION = '1.8.1';
 export { roomId, sha256, checkProof, solveProof, STUN, relay, connectDirect, connectSecure, roomSecrets, cleanRoomName, ROUNDS };
 
 export function connect(o) {
@@ -42,6 +42,9 @@ const once = o => (o.password ? connectSecure(o, plain) : plain(o));
 //   again: ms to try to come back after a lost connection (default 600000; Infinity: for ever)
 //   waits: ms before each attempt, the last one repeats (default 1, 2, 4, 8, 15, 30 s; at most 5 s before the first time in the room); up to a second is added at
 //          random, so that not all players come at the same moment after a restart of the relay
+//   patience: ms to wait for the first word of the relay before trying anew, at once (default 10000, 5000 more each time
+//          in a row up to 30000). A connection that begins while the relay wakes up can hang for ever, and a browser
+//          opens only one WebSocket at a time to an address, so it would hold up all others.
 //   idle:  false: a room the relay closed because nobody used it (code idle) stays closed
 // The result stays the same object over all attempts. While there is no connection peer is 0, members is empty and
 // send() drops the message, like a network that is down. The relay gives a new peer id to who comes back.
@@ -51,9 +54,9 @@ const BACK = [...FIRST, ...SLOW, 'idle', 'expired'];                      // wor
 const FIRST_WAIT = 5000, SLOW_WAIT = 30000, ENTERING = 60000, STABLE = 10000;
 
 function connectRetry(o, open) {
-  const { first = 150000, again = 600000, waits = [1000, 2000, 4000, 8000, 15000, 30000], idle = true } = o.retry === true ? {} : o.retry;
+  const { first = 150000, again = 600000, waits = [1000, 2000, 4000, 8000, 15000, 30000], patience = 10000, idle = true } = o.retry === true ? {} : o.retry;
   let cur = null, attempt = 0, closed = false, been = false, inside = false, since = 0;
-  let tries = 0, until = Date.now() + first, waitTimer = 0, endTimer = 0, sent = 0, received = 0;
+  let tries = 0, silent = 0, until = Date.now() + first, waitTimer = 0, endTimer = 0, sent = 0, received = 0;
   let last = { code: 'connect', message: 'Could not reach the multiplayer server' };
   const up = () => (inside && cur ? cur : null);
   const relayed = () => ({ direct: 0, relay: 0, lan: 0 });
@@ -102,10 +105,10 @@ function connectRetry(o, open) {
     clearTimeout(waitTimer); waitTimer = 0;
     const n = ++attempt, mine = () => n === attempt && !closed;
     const inner = open({
-      ...o, retry: undefined,
+      ...o, retry: undefined, patience: Math.min(patience + silent * patience / 2, Math.max(patience, 30000)),
       status: (code, ...more) => {
         if (!mine()) return;
-        if (code === 'enter') limit(Math.max(until - Date.now(), ENTERING));   // the relay answered: time for its puzzle
+        if (code === 'enter') { silent = 0; limit(Math.max(until - Date.now(), ENTERING)); }   // the relay answered: time for its puzzle
         if (o.status) o.status(code, ...more);
       },
       joined: () => {
@@ -134,6 +137,7 @@ function connectRetry(o, open) {
       until = Date.now() + again;
       limit(again);
     }
+    if (why.silent) { silent++; waitTimer = setTimeout(start, 0); return; }   // it waited long enough
     let ms = waits[Math.min(tries++, waits.length - 1)];
     if (!been) ms = Math.min(ms, FIRST_WAIT);                             // somebody sits there and waits for the relay to wake up
     ms += Math.random() * Math.min(1000, ms);

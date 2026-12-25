@@ -1,7 +1,7 @@
 // relay.js without a server: SHA-256, room id and the proof of work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { roomId, sha256, checkProof, solveProof, VERSION } from '../connect.js';
+import { connect, roomId, sha256, checkProof, solveProof, VERSION } from '../connect.js';
 
 test('SHA-256, room id and proof of work', async () => {
   assert.equal(Buffer.from(sha256(new TextEncoder().encode('abc'))).toString('hex'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
@@ -48,6 +48,32 @@ async function pair(opts = {}) {
   return { a, b, got, srv };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+test('retry: a connection the relay never answers is given up and tried anew at once', async () => {
+  const saved = globalThis.WebSocket;
+  for (const password of [undefined, 'p']) {
+    const srv = fakeServer(), opened = []; let hang = 3;
+    globalThis.WebSocket = class {                          // the first ones open but stay silent, like behind a proxy while the relay wakes up
+      constructor(url) {
+        if (!hang) return new srv.WS(url);
+        hang--; this.readyState = 0; opened.push(this);
+        setTimeout(() => { if (this.readyState === 0) this.readyState = 1; }, 1);
+      }
+      send() {} close() { this.readyState = 3; }
+    };
+    const log = [], t = Date.now();
+    const c = connect({ url: 'ws://x', room: 'r', password, rounds: 1000, direct: false, retry: { first: 3000, patience: 40, waits: [5000] },
+      joined: () => log.push('joined'), lost: () => log.push('lost'), closed: () => log.push('closed') });
+    while (!log.length && Date.now() - t < 3000) await sleep(5);
+    assert.deepEqual(log, ['joined']);
+    assert.ok(Date.now() - t < 2000, 'without the pause of `waits`');
+    assert.deepEqual(opened.map(w => w.readyState), [3, 3, 3], 'the silent ones are closed: a browser opens only one at a time');
+    await sleep(100);
+    assert.deepEqual(log, ['joined'], 'the time limit is off once the relay has answered'); assert.ok(c.peer);
+    c.close();
+  }
+  globalThis.WebSocket = saved;
+});
 
 test('relay: text and binary arrive in the order sent, packed or not', async () => {
   assert.equal(canPack, true, 'Node has CompressionStream');

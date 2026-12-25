@@ -105,10 +105,12 @@ export const callGame = (f, ...args) => { if (f) try { f(...args); } catch (e) {
 //      members(list, host), msg(from, data), bin(from, Uint8Array), closed({ code, message }) }
 // alive: ms without anything sent over the relay after which a 1-byte sign of life goes to the room. The relay closes a
 // room after 15 minutes without traffic (rooms.idle), also when all partners talk over direct links. 0: never.
+// patience: ms to wait for the first word of the relay, then closed({ code: 'connect', silent: true }) (default 0: as long as
+// the browser waits). Option retry in connect.js sets it.
 // Result c: { peer, host, num, members, sent, received, send(data, to), sendBin(bytes, to), close() }
 // to 0 or omitted: to everybody else in the room. Messages arrive in the order they were sent, text and binary alike.
 export function connect(o) {
-  let ws, closed = false, entered = false, seq = 0, lastOut = Date.now(), aliveTimer = 0;
+  let ws, closed = false, entered = false, seq = 0, lastOut = Date.now(), aliveTimer = 0, silentTimer = 0;
   const alive = o.alive === undefined ? 240000 : o.alive;
   const pack = o.pack !== false && canPack, packMin = o.packMin || 90;
   let outQ = Promise.resolve(), inQ = Promise.resolve();   // one queue each way keeps the order while packing runs
@@ -117,13 +119,14 @@ export function connect(o) {
   const end = why => {
     if (closed) return;
     closed = true;
-    clearInterval(aliveTimer);
+    clearInterval(aliveTimer); clearTimeout(silentTimer);
     try { ws.close(); } catch { /* already closed */ }
     if (o.closed) o.closed(why);
   };
   try { ws = new WebSocket(o.url.replace(/\/+$/, '') + '/v1'); }
   catch { setTimeout(() => end({ code: 'connect', message: 'Could not reach the multiplayer server' }), 0); return c; }
   ws.binaryType = 'arraybuffer';
+  if (o.patience > 0) silentTimer = setTimeout(() => end({ code: 'connect', message: 'The multiplayer server does not answer', silent: true }), o.patience);
   const raw = s => { c.sent += s.length; lastOut = Date.now(); ws.send(s); };
   const enter = pow => raw(JSON.stringify(Object.assign({ type: 'enter', room: o.room, name: o.name || 'Player' }, pow === undefined ? {} : { pow })));
   const open = () => !closed && ws.readyState === 1;
@@ -159,7 +162,7 @@ export function connect(o) {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     c.received += ev.data.length;
-    if (m.type === 'welcome') { if (o.status) o.status('enter'); enter(); }
+    if (m.type === 'welcome') { clearTimeout(silentTimer); if (o.status) o.status('enter'); enter(); }
     else if (m.type === 'proof') {
       if (o.status) o.status('proof', m.bits);            // bits: 18 is about a second, each more doubles it
       solveProof(m.challenge, m.bits, n => { if (!closed) enter(n); }, () => !closed);
@@ -219,7 +222,7 @@ export function connect(o) {
   c.close = () => {
     if (closed) return;
     closed = true;
-    clearInterval(aliveTimer);
+    clearInterval(aliveTimer); clearTimeout(silentTimer);
     try { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'leave' })); ws.close(); } catch { /* already closed */ }
   };
   return c;
