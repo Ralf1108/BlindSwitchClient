@@ -24,6 +24,8 @@ BlindSwitchClient keeps the relay for meeting and as a safety net, and moves the
   relay's size limit are split and put together again. Over a direct link they go as they are.
 - **Easy to check:** the game can show which way each link takes (WiFi, internet direct, via the server), and a
   troubleshooting call tells why.
+- **Comes back by itself:** with the option `retry` it waits for a relay that wakes up and enters the room again after a
+  lost connection ([Connecting again](#connecting-again-option-retry)).
 - **Modules or not:** ES modules, or one classic script for pages that must also run from `file://`.
 - **Encrypted if you want:** give a password and everything is end-to-end encrypted in the browser. The relay sees
   neither room name, password nor player names, and cannot read, change or replay anything
@@ -32,7 +34,7 @@ BlindSwitchClient keeps the relay for meeting and as a safety net, and moves the
   DHCP in the browser ([Virtual Ethernet](#virtual-ethernet-ethernetjs)).
 
 Used by [CouchFight](https://github.com/Ralf1108/CouchFight) and [Sandbox War](https://github.com/Ralf1108/SandboxWar) for their online multiplayer,
-and by [RunThemAll](https://github.com/Ralf1108/RunThemAll) for emulators in one room (with encryption and `ethernet.js`).
+and by [RunThemAll](https://github.com/Ralf1108/RunThemAll) for emulators in one room (also with `ethernet.js`). All three use encryption and `retry`.
 
 ## Who talks to whom
 
@@ -54,7 +56,7 @@ The relay is always needed to meet: the devices exchange their addresses through
 right away; as soon as a direct link stands (usually under a second), they switch over without losing or reordering
 anything. If a direct link breaks, messages continue via the relay.
 
-No dependencies, no build step: plain ES modules. Size: about 65 kB, 23 kB as the browser downloads it (gzip), not minified
+No dependencies, no build step: plain ES modules. Size: about 66 kB, 24 kB as the browser downloads it (gzip), not minified
 (without encryption `secure.js` is still loaded, but does nothing). Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
 tested with BlindSwitch 1.1.1.
 
@@ -139,7 +141,7 @@ statistics a direct link counts as not `lan`.
 - A new room costs a small computing puzzle (`status('proof')`): about a second on a PC, a few on a phone, more when
   the relay is busy. Joining an existing room costs nothing.
 - With the option `retry` the library does the waiting and coming back itself, see [Connecting again](#connecting-again-option-retry).
-- `closed(why)` is called once; `why.message` is English text that can be shown to the player:
+- `closed(why)` is called once (with `retry` only when it is over); `why.message` is English text that can be shown to the player:
 
 | `why.code` | Meaning | What the game can do |
 |---|---|---|
@@ -151,6 +153,7 @@ statistics a direct link counts as not `lan`.
 | `idle` | nothing went through the relay for 15 minutes (see [Limits](#limits)); since 1.5.0 only when signs of life are off (`alive: 0`) | connect again |
 | `expired` | the room is older than 12 hours | connect again: the room is created anew |
 | `restart` | the relay restarts (an update) | connect again after a moment |
+| `crypto` | with a password: the page is not secure (https, localhost or a file), so the browser gives no Web Crypto API | open the page over https |
 | `proof-of-work`, `protocol` | a bug in the client | report it |
 
 #### Connecting again (option `retry`)
@@ -170,7 +173,7 @@ c.retrying;                                   // true between lost() and the nex
 
 | Field of `retry` | Default | Meaning |
 |---|---|---|
-| `first` | `150000` | ms to try to enter for the first time: a relay that wakes up may refuse connections for a while |
+| `first` | `150000` | ms to try to enter for the first time: a relay that wakes up may refuse connections or leave them without an answer for a while |
 | `again` | `600000` | ms to try to come back after a lost connection; `Infinity`: for ever |
 | `waits` | 1, 2, 4, 8, 15, 30 s | ms before each attempt, the last one repeats; at most 5 s until the player is in the room for the first time. Up to a second is added at random, so that not everybody comes at the same moment |
 | `patience` | `10000` | ms to wait for the first word of the relay, then the next attempt starts at once. Each silent attempt in a row gets 5 s more, up to 30 s, for slow networks |
@@ -427,7 +430,8 @@ has on the internet. They see the device's public IP address, nothing else; no g
 - `lan` means "the link uses a local address", not strictly "the same WiFi": a VPN or two browser windows on one
   machine also count as `lan`. Without statistics (old browsers) a direct link counts as stage 2.
 - Tested with a fake relay and fake WebRTC (`npm test`), against a real BlindSwitch relay (`test/live.test.js`, also on
-  GitHub for every push) and with real browser windows on one machine over a local relay; not yet between real devices.
+  GitHub for every push), with browser windows on one machine (local relay and a relay on Azure), and between a Windows PC
+  and an Android phone in the same WiFi; not yet between devices in different networks.
 
 ## Test
 
@@ -453,7 +457,7 @@ runs all tests on every push and pull request.
 
 | Version | Change |
 |---|---|
-| 1.8.1 | Fix for `retry`: a connection the relay does not answer is given up after 10 seconds and tried anew at once (`patience`), instead of waiting for it. Wire format and interface as in 1.8.0 |
+| 1.8.1 | Fix for `retry`: a connection the relay does not answer is given up after 10 seconds and tried anew at once (new field `patience`), instead of waiting for it. Nothing else changes: wire format as in 1.8.0 |
 | 1.8.0 | Option `retry`: keeps trying to enter while the relay wakes up, and comes back by itself after a lost connection or a restart of the relay (callback `lost`, `joined(c, back)`, `c.retrying`). `way(peer)` and `ways()`: how the messages travel, as fixed values (`lan`, `internet`, `relay`, `mixed`). Without `retry` nothing else changes; wire format as in 1.7.1 |
 | 1.7.1 | Fixes: data over 16 kB that does not pack well (or with `pack: false`) goes in parts instead of making the relay close the connection; an object or buffer changed right after `send`/`sendBin` no longer changes the message; names are cut at 32 whole characters; errors in the game's callbacks show in the console; packed messages that unpack to over 32 MB are dropped. Wire format and interface as in 1.7.0 |
 | 1.7.0 | Optional `ethernet.js`: a virtual Ethernet LAN on top of a room (switch by MAC address in the browser, DHCP and ARP answered locally), moved here from RunThemAll; `BlindSwitch.Ethernet` in the classic script. Nothing else changes: wire format and interface as in 1.6.0 |

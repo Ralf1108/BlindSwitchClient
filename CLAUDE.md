@@ -7,7 +7,7 @@ Everything about use and behaviour is in [README.md](README.md).
 | File | Content |
 |---|---|
 | `connect.js` | facade `connect(o)`, `VERSION`, re-exports; `connectRetry` (option `retry`): enters again by itself, one stable result object over all attempts. Who a player was before is the game's job |
-| `relay.js` | WebSocket connection to BlindSwitch, room id, SHA-256, proof of work, packing (Deflate, parts, one queue each way) |
+| `relay.js` | WebSocket connection to BlindSwitch, time limit for a relay that does not answer (`patience`, set by `retry`), room id, SHA-256, proof of work, packing (Deflate, parts, one queue each way) |
 | `direct.js` | WebRTC links per pair, switch without overtaking, fallback to the relay, WiFi or internet (`lan`) |
 | `secure.js` | optional end-to-end encryption (option `password`): room id by PBKDF2, session keys (ECDH), sealed names and data (names under the pair keys), rekey on leave and join, replay protection, safety code; packing and parts for sealed data. Ported from RunThemAll's `netcrypt.js`/`netplay.js` |
 | `ethernet.js` | optional, standalone: virtual Ethernet LAN on top of a room (switch by MAC address, DHCP and ARP of a virtual server answered in the browser). Moved from RunThemAll's `pc-net.js`; member ids are the caller's |
@@ -39,7 +39,8 @@ Everything about use and behaviour is in [README.md](README.md).
 ## Users
 
 - CouchFight (`D:\Projects\CouchFight`, copy in `src/net/blindswitchClient/`)
-- RunThemAll (`D:\Projects\RunThemAll`, copy in `site/js/blindswitch/`; with password, its own room names; `ethernet.js` for the v86 PCs)
+- All three use a password (encryption), `retry` and `way`/`ways`.
+- RunThemAll (`D:\Projects\RunThemAll`, copy in `site/js/blindswitch/`; its own room names; `ethernet.js` for the v86 PCs)
 - Sandbox War (`D:\Projects\SandboxWar`): copy of `blindswitchClient.classic.js` as `js/blindswitchClient.js` (it must run from `file://`).
 - A change of the wire format (what goes over the relay or a channel) needs a note in the version table; games then
   raise their own protocol number so old and new copies do not meet in one room.
@@ -56,7 +57,8 @@ fail with `rate-limited` on a relay with other settings.
 
 ## Open
 
-- Not tested between real devices yet, only browser windows on one machine.
+- Not tested between devices in different networks yet (stage 2 and 3 for real). Tested: browser windows on one machine, and a
+  Windows PC with an Android phone in the same WiFi.
 - Encryption: a PAKE would stop offline guessing of weak passwords; the browser has no such curve code built in.
 
 ## README pictures
