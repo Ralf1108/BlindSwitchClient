@@ -54,7 +54,7 @@ The relay is always needed to meet: the devices exchange their addresses through
 right away; as soon as a direct link stands (usually under a second), they switch over without losing or reordering
 anything. If a direct link breaks, messages continue via the relay.
 
-No dependencies, no build step: plain ES modules. Size: about 58 kB, 19 kB as the browser downloads it (gzip), not minified
+No dependencies, no build step: plain ES modules. Size: about 65 kB, 23 kB as the browser downloads it (gzip), not minified
 (without encryption `secure.js` is still loaded, but does nothing). Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
 tested with BlindSwitch 1.1.1.
 
