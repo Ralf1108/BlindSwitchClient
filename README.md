@@ -88,7 +88,7 @@ Get the files from a [release](https://github.com/Ralf1108/BlindSwitchClient/rel
 with checksum), from the repository, or straight from a CDN, pinned to a version:
 
 ```js
-import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.7.1/connect.js';
+import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.8.0/connect.js';
 ```
 
 There is no npm package (yet): no dependencies, no build step, so copying is all it takes.
@@ -132,6 +132,7 @@ statistics a direct link counts as not `lan`.
   0 instances) needs up to about 25 seconds for the first player: show "connecting…" and do not give up earlier.
 - A new room costs a small computing puzzle (`status('proof')`): about a second on a PC, a few on a phone, more when
   the relay is busy. Joining an existing room costs nothing.
+- With the option `retry` the library does the waiting and coming back itself, see [Connecting again](#connecting-again-option-retry).
 - `closed(why)` is called once; `why.message` is English text that can be shown to the player:
 
 | `why.code` | Meaning | What the game can do |
@@ -145,6 +146,37 @@ statistics a direct link counts as not `lan`.
 | `expired` | the room is older than 12 hours | connect again: the room is created anew |
 | `restart` | the relay restarts (an update) | connect again after a moment |
 | `proof-of-work`, `protocol` | a bug in the client | report it |
+
+#### Connecting again (option `retry`)
+
+Off by default: then the first failure ends in `closed`. With `retry: true` the library keeps trying:
+
+```js
+const c = connect({
+  url, room, password, name,
+  retry: true,                                // or { first: 150000, again: 600000, waits: [1000, 2000, …], idle: true }
+  joined: (c, back) => {},                    // back: true when the connection was lost before
+  lost: why => {},                            // show "connection lost, connecting again …"
+  closed: why => {},                          // only when it is over: given up, or trying again makes no sense
+});
+c.retrying;                                   // true between lost() and the next joined()
+```
+
+| Field of `retry` | Default | Meaning |
+|---|---|---|
+| `first` | `150000` | ms to try to enter for the first time: a relay that wakes up may refuse connections for a while |
+| `again` | `600000` | ms to try to come back after a lost connection; `Infinity`: for ever |
+| `waits` | 1, 2, 4, 8, 15, 30 s | ms before each attempt, the last one repeats; at most 5 s until the player is in the room for the first time. Up to a second is added at random, so that not everybody comes at the same moment |
+| `idle` | `true` | `false`: a room the relay closed because nobody used it stays closed. Saves a sleeping relay from forgotten tabs |
+
+- **What is tried again:** the first time `connect`, `lost` and `restart`; once in the room also `idle`, `expired`, `full`,
+  `busy`, `rate-limited` and `banned` (these four after at least 30 seconds). Anything else ends in `closed` at once.
+- When the relay has answered, an attempt gets up to a minute for the puzzle, also past `first` or `again`.
+- When the device is online again, the next attempt starts at once.
+- `c` stays the same object. While there is no connection `c.peer` is 0, `c.members` is empty and messages are dropped.
+- **The relay gives a new peer id** to who comes back, and perhaps another `num`. Who a player was before is up to the
+  game: remember it and tell the others after `joined(c, true)`.
+- After a restart of the relay everybody is away for a moment, the host too, and the room is made anew.
 
 #### Without ES modules: `blindswitchClient.classic.js`
 
@@ -196,6 +228,7 @@ that 1.4.x drops.
 | `part` | `16000` | over a direct link, longer text messages go in parts of this many characters |
 | `password` | none | end-to-end encryption, see [Encryption](#encryption); `room` is then the plain room name |
 | `rounds` | `600000` | PBKDF2 rounds per key derivation (with `password`); all players must use the same |
+| `retry` | off | keep trying to enter, and come back after a lost connection, see [Connecting again](#connecting-again-option-retry) |
 | `safety` | none | callback `safety(code)`: the safety code changed (`''` = not confirmed yet) |
 
 ### Troubleshooting with `info(peer)`
@@ -410,6 +443,7 @@ runs all tests on every push and pull request.
 
 | Version | Change |
 |---|---|
+| 1.8.0 | Option `retry`: keeps trying to enter while the relay wakes up, and comes back by itself after a lost connection or a restart of the relay (callback `lost`, `joined(c, back)`, `c.retrying`). Without it nothing changes; wire format as in 1.7.1 |
 | 1.7.1 | Fixes: data over 16 kB that does not pack well (or with `pack: false`) goes in parts instead of making the relay close the connection; an object or buffer changed right after `send`/`sendBin` no longer changes the message; names are cut at 32 whole characters; errors in the game's callbacks show in the console; packed messages that unpack to over 32 MB are dropped. Wire format and interface as in 1.7.0 |
 | 1.7.0 | Optional `ethernet.js`: a virtual Ethernet LAN on top of a room (switch by MAC address in the browser, DHCP and ARP answered locally), moved here from RunThemAll; `BlindSwitch.Ethernet` in the classic script. Nothing else changes: wire format and interface as in 1.6.0 |
 | 1.6.0 | End-to-end encryption with the option `password` (`secure.js`): sealed data, keys per connection, names under the ECDH pair keys, new keys when a member leaves or joins, safety code; `status('proof', bits)`. Without a password the wire format is that of 1.5.0; with one it is new (and so is the room id) |

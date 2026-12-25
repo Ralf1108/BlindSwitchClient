@@ -6,7 +6,7 @@ Everything about use and behaviour is in [README.md](README.md).
 
 | File | Content |
 |---|---|
-| `connect.js` | facade `connect(o)`, `VERSION`, re-exports |
+| `connect.js` | facade `connect(o)`, `VERSION`, re-exports; `connectRetry` (option `retry`): enters again by itself, one stable result object over all attempts. Who a player was before is the game's job |
 | `relay.js` | WebSocket connection to BlindSwitch, room id, SHA-256, proof of work, packing (Deflate, parts, one queue each way) |
 | `direct.js` | WebRTC links per pair, switch without overtaking, fallback to the relay, WiFi or internet (`lan`) |
 | `secure.js` | optional end-to-end encryption (option `password`): room id by PBKDF2, session keys (ECDH), sealed names and data (names under the pair keys), rekey on leave and join, replay protection, safety code; packing and parts for sealed data. Ported from RunThemAll's `netcrypt.js`/`netplay.js` |
