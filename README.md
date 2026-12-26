@@ -149,7 +149,7 @@ statistics a direct link counts as not `lan`.
 |---|---|---|
 | `connect` | the relay could not be reached | check the address, try again later |
 | `lost` | the connection broke (network) | connect again |
-| `full` | the room has 8 members | another room |
+| `full` | the room has as many members as the relay allows (8 by default) | another room |
 | `busy`, `rate-limited` | the relay or this address opened too many rooms or attempts | wait a minute |
 | `banned` | this address is banned for a while; the message says until when | wait |
 | `idle` | nothing went through the relay for 15 minutes (see [Limits](#limits)); since 1.5.0 only when signs of life are off (`alive: 0`) | connect again |
