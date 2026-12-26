@@ -57,8 +57,10 @@ right away; as soon as a direct link stands (usually under a second), they switc
 anything. If a direct link breaks, messages continue via the relay.
 
 No dependencies, no build step: plain ES modules. Size: about 66 kB, 24 kB as the browser downloads it (gzip), not minified
-(without encryption `secure.js` is still loaded, but does nothing). Server, relay and room protocol: BlindSwitch protocol **v1** (path `/v1`),
-tested with BlindSwitch 1.1.1.
+(without encryption `secure.js` is still loaded, but does nothing).
+
+**Versions:** BlindSwitchClient 1.8.1, tested with the relay BlindSwitch 1.1.1 (each the newest release, December 2026).
+They have version numbers of their own; what must fit is the protocol, **v1** (path `/v1`).
 
 ## Which stage is in use?
 

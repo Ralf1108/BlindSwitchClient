@@ -21,7 +21,8 @@ Everything about use and behaviour is in [README.md](README.md).
 
 - Plain ES modules, no dependencies, no build step, no DOM. Must run in the browser and in Node (tests).
 - English everywhere (code, comments, docs, commits), like BlindSwitch.
-- Games copy the four modules (and `ethernet.js` if they need it) or the classic script; keep their interface stable. On any change raise `VERSION` in `connect.js` and `package.json`
+- Games copy the four modules (and `ethernet.js` if they need it) or the classic script; keep their interface stable. On any change raise `VERSION` in `connect.js` and `package.json`,
+  the line "Versions:" (after the tests with the newest relay) and the CDN link in the README
   (semver: interface change = major, new feature = minor) and add a line to the table "Versions" in the README.
 - One relay per connection (`url`), no list of relays: all players of a room must meet on the same relay. A game that
   wants several relays picks one and shares it with the room code.
