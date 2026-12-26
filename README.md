@@ -59,7 +59,7 @@ anything. If a direct link breaks, messages continue via the relay.
 No dependencies, no build step: plain ES modules. Size: about 66 kB, 24 kB as the browser downloads it (gzip), not minified
 (without encryption `secure.js` is still loaded, but does nothing).
 
-**Versions:** BlindSwitchClient 1.8.1, tested with the relay BlindSwitch 1.1.1 (each the newest release, December 2026).
+**Versions:** BlindSwitchClient 1.9.0, tested with the relay BlindSwitch 1.2.0 (each the newest release, December 2026).
 They have version numbers of their own; what must fit is the protocol, **v1** (path `/v1`).
 
 ## Which stage is in use?
@@ -96,7 +96,7 @@ Get the files from a [release](https://github.com/Ralf1108/BlindSwitchClient/rel
 with checksum), from the repository, or straight from a CDN, pinned to a version:
 
 ```js
-import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.8.1/connect.js';
+import { connect } from 'https://cdn.jsdelivr.net/gh/Ralf1108/BlindSwitchClient@v1.9.0/connect.js';
 ```
 
 There is no npm package (yet): no dependencies, no build step, so copying is all it takes.
@@ -111,6 +111,7 @@ const c = connect({
   url: 'wss://your-relay.example',            // BlindSwitch address
   room: roomId('MyGame v1', 'password'),      // room id from name and password
   name: 'Player',
+  maxMembers: 8,                              // optional: the room takes at most 8 (see Options)
   status: (s, bits) => {},                    // 'enter': relay reached; 'proof': new room, solving the puzzle (bits:
                                               // 18 about a second, each more doubles it); 'keys': deriving keys (with password)
   joined: c => console.log('I am', c.peer),
@@ -149,7 +150,7 @@ statistics a direct link counts as not `lan`.
 |---|---|---|
 | `connect` | the relay could not be reached | check the address, try again later |
 | `lost` | the connection broke (network) | connect again |
-| `full` | the room has as many members as the relay allows (8 by default) | another room |
+| `full` | the room has as many members as it takes (`maxMembers`, or the relay's limit, 8 by default) | another room |
 | `busy`, `rate-limited` | the relay or this address opened too many rooms or attempts | wait a minute |
 | `banned` | this address is banned for a while; the message says until when | wait |
 | `idle` | nothing went through the relay for 15 minutes (see [Limits](#limits)); since 1.5.0 only when signs of life are off (`alive: 0`) | connect again |
@@ -232,6 +233,7 @@ that 1.4.x drops.
 | Option | Default | Meaning |
 |---|---|---|
 | `url` | (required) | address of one BlindSwitch relay. Only one: rooms live in that relay's memory, so all players of a room must use the same relay. There is no list and no spare relay; to offer several, let the game pick one and pass its address on with the room code |
+| `maxMembers` | the relay's limit | how many members the room may have, a whole number. Counts only for who creates the room, so pass the same number always; it stays as long as the room exists. The relay checks it and takes at most its own limit (`rooms.maxMembers`, 8 by default). One more gets `closed` with `full`. Members are connections, not players: two players at one device are one. `c.maxMembers` tells what the room takes. Needs BlindSwitch 1.2.0; an older relay ignores it (`c.maxMembers` is then 0) |
 | `direct` | `true` | `false`: relay only (stage 3), like a plain relay client |
 | `stun` | `STUN` (Google, Cloudflare) | STUN servers for stage 2; `[]`: direct only within the same network |
 | `wait` | `4000` | ms a partner gets to confirm the switch to a direct link, then it stays on the relay |
@@ -416,7 +418,7 @@ has on the internet. They see the device's public IP address, nothing else; no g
   a sign of life over it after 4 minutes of silence there (option `alive`). Rooms still end after 12 hours
   (`expired`).
 - **The relay's limits** apply to everything that goes through it (BlindSwitch defaults):
-  - 16 kB per message (packing and parts handle that, see above), 8 members per room;
+  - 16 kB per message (packing and parts handle that, see above), 8 members per room (option `maxMembers` for fewer);
   - per member 600 messages a second and 64 kB a second, counted as delivered: a message to everybody in a room of
     8 counts 7 times. Over that, data is dropped, not delayed;
   - per address (all players behind one router together) 200 MB an hour, or the address is banned. A game state at
@@ -459,6 +461,7 @@ runs all tests on every push and pull request.
 
 | Version | Change |
 |---|---|
+| 1.9.0 | Option `maxMembers`: the game limits how many members its room takes, the relay checks it (needs BlindSwitch 1.2.0, an older one ignores it); `c.maxMembers`. Nothing else changes: messages between the players as in 1.8.1 |
 | 1.8.1 | Fix for `retry`: a connection the relay does not answer is given up after 10 seconds and tried anew at once (new field `patience`), instead of waiting for it. Nothing else changes: wire format as in 1.8.0 |
 | 1.8.0 | Option `retry`: keeps trying to enter while the relay wakes up, and comes back by itself after a lost connection or a restart of the relay (callback `lost`, `joined(c, back)`, `c.retrying`). `way(peer)` and `ways()`: how the messages travel, as fixed values (`lan`, `internet`, `relay`, `mixed`). Without `retry` nothing else changes; wire format as in 1.7.1 |
 | 1.7.1 | Fixes: data over 16 kB that does not pack well (or with `pack: false`) goes in parts instead of making the relay close the connection; an object or buffer changed right after `send`/`sendBin` no longer changes the message; names are cut at 32 whole characters; errors in the game's callbacks show in the console; packed messages that unpack to over 32 MB are dropped. Wire format and interface as in 1.7.0 |

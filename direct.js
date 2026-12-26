@@ -195,7 +195,7 @@ export function connectDirect(o) {
   }
 
   const c = {
-    get peer() { return r.peer; }, get host() { return r.host; }, get members() { return r.members; }, get num() { return r.num; },
+    get peer() { return r.peer; }, get host() { return r.host; }, get members() { return r.members; }, get num() { return r.num; }, get maxMembers() { return r.maxMembers || 0; },
     get sent() { return r.sent + extraSent; }, get received() { return r.received + extraRecv; },
     send: (data, to) => each({ data }, to),
     sendBin: (bytes, to) => each({ bytes }, to),

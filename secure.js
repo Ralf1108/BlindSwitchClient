@@ -157,6 +157,7 @@ export function connectSecure(o, base) {
 
   const c = {
     get peer() { return inner ? inner.peer : 0; }, get host() { return host; }, get num() { return inner ? inner.num : 0; },
+    get maxMembers() { return (inner && inner.maxMembers) || 0; },
     get sent() { return inner ? inner.sent : 0; }, get received() { return inner ? inner.received : 0; },
     members: [], safetyCode: '', room: cleanRoomName(o.room), encrypted: true, rejected: 0, replayed: 0,
     send: (data, to) => { if (live()) sendData(false, to, enc.encode(JSON.stringify(data))); },

@@ -106,13 +106,15 @@ async function inflate(bytes) {
 const callGame = (f, ...args) => { if (f) try { f(...args); } catch (e) { console.error(e); } };
 
 // ---------- Connection ----------
-// o: { url, room, name, pack (default true), packMin (default 90), alive (default 240000), status(code, bits), joined(c),
+// o: { url, room, name, maxMembers, pack (default true), packMin (default 90), alive (default 240000), status(code, bits), joined(c),
 //      members(list, host), msg(from, data), bin(from, Uint8Array), closed({ code, message }) }
 // alive: ms without anything sent over the relay after which a 1-byte sign of life goes to the room. The relay closes a
 // room after 15 minutes without traffic (rooms.idle), also when all partners talk over direct links. 0: never.
+// maxMembers: how many members the room may have, if this client creates it (the relay takes at most its own limit;
+// relays before 1.2.0 ignore it). c.maxMembers: what the room takes (0: the relay does not say).
 // patience: ms to wait for the first word of the relay, then closed({ code: 'connect', silent: true }) (default 0: as long as
 // the browser waits). Option retry in connect.js sets it.
-// Result c: { peer, host, num, members, sent, received, send(data, to), sendBin(bytes, to), close() }
+// Result c: { peer, host, num, maxMembers, members, sent, received, send(data, to), sendBin(bytes, to), close() }
 // to 0 or omitted: to everybody else in the room. Messages arrive in the order they were sent, text and binary alike.
 function relay(o) {
   let ws, closed = false, entered = false, seq = 0, lastOut = Date.now(), aliveTimer = 0, silentTimer = 0;
@@ -120,7 +122,7 @@ function relay(o) {
   const pack = o.pack !== false && canPack, packMin = o.packMin || 90;
   let outQ = Promise.resolve(), inQ = Promise.resolve();   // one queue each way keeps the order while packing runs
   const parts = {};
-  const c = { peer: 0, host: 0, num: 0, members: [], sent: 0, received: 0, send() {}, sendBin() {}, close() { closed = true; } };
+  const c = { peer: 0, host: 0, num: 0, maxMembers: 0, members: [], sent: 0, received: 0, send() {}, sendBin() {}, close() { closed = true; } };
   const end = why => {
     if (closed) return;
     closed = true;
@@ -133,7 +135,7 @@ function relay(o) {
   ws.binaryType = 'arraybuffer';
   if (o.patience > 0) silentTimer = setTimeout(() => end({ code: 'connect', message: 'The multiplayer server does not answer', silent: true }), o.patience);
   const raw = s => { c.sent += s.length; lastOut = Date.now(); ws.send(s); };
-  const enter = pow => raw(JSON.stringify(Object.assign({ type: 'enter', room: o.room, name: o.name || 'Player' }, pow === undefined ? {} : { pow })));
+  const enter = pow => raw(JSON.stringify(Object.assign({ type: 'enter', room: o.room, name: o.name || 'Player' }, o.maxMembers > 0 ? { maxMembers: Math.floor(o.maxMembers) } : {}, pow === undefined ? {} : { pow })));
   const open = () => !closed && ws.readyState === 1;
 
   const later = f => { inQ = inQ.then(() => (closed ? null : f())).catch(() => {}); };
@@ -172,7 +174,7 @@ function relay(o) {
       if (o.status) o.status('proof', m.bits);            // bits: 18 is about a second, each more doubles it
       solveProof(m.challenge, m.bits, n => { if (!closed) enter(n); }, () => !closed);
     }
-    else if (m.type === 'joined') { c.peer = m.peer; c.host = m.host; c.num = m.num || 0; entered = true; if (o.joined) o.joined(c); }
+    else if (m.type === 'joined') { c.peer = m.peer; c.host = m.host; c.num = m.num || 0; c.maxMembers = m.maxMembers || 0; entered = true; if (o.joined) o.joined(c); }
     else if (m.type === 'members') { c.host = m.host; c.members = m.members || []; if (o.members) o.members(c.members, m.host); }
     else if (m.type === 'msg') { const from = m.from, d = m.data; later(() => callGame(o.msg, from, d)); }   // after packed ones still unpacking
     else if (m.type === 'error' || m.type === 'bye') end({ code: m.code, message: m.message });
@@ -431,7 +433,7 @@ function connectDirect(o) {
   }
 
   const c = {
-    get peer() { return r.peer; }, get host() { return r.host; }, get members() { return r.members; }, get num() { return r.num; },
+    get peer() { return r.peer; }, get host() { return r.host; }, get members() { return r.members; }, get num() { return r.num; }, get maxMembers() { return r.maxMembers || 0; },
     get sent() { return r.sent + extraSent; }, get received() { return r.received + extraRecv; },
     send: (data, to) => each({ data }, to),
     sendBin: (bytes, to) => each({ bytes }, to),
@@ -617,6 +619,7 @@ function connectSecure(o, base) {
 
   const c = {
     get peer() { return inner ? inner.peer : 0; }, get host() { return host; }, get num() { return inner ? inner.num : 0; },
+    get maxMembers() { return (inner && inner.maxMembers) || 0; },
     get sent() { return inner ? inner.sent : 0; }, get received() { return inner ? inner.received : 0; },
     members: [], safetyCode: '', room: cleanRoomName(o.room), encrypted: true, rejected: 0, replayed: 0,
     send: (data, to) => { if (live()) sendData(false, to, enc.encode(JSON.stringify(data))); },
@@ -974,7 +977,7 @@ return { connectSecure, roomSecrets, cleanRoomName, ROUNDS };
 
 
 
-const VERSION = '1.8.1';
+const VERSION = '1.9.0';
 
 
 function connect(o) {
@@ -1019,6 +1022,7 @@ function connectRetry(o, open) {
 
   const c = {
     get peer() { return up() ? cur.peer : 0; }, get host() { return up() ? cur.host : 0; }, get num() { return up() ? cur.num : 0; },
+    get maxMembers() { return (up() && cur.maxMembers) || 0; },
     get members() { return up() ? cur.members : []; },
     get sent() { return sent + (cur ? cur.sent : 0); }, get received() { return received + (cur ? cur.received : 0); },
     get safetyCode() { return (up() && cur.safetyCode) || ''; }, get encrypted() { return !!o.password; },

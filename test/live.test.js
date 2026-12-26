@@ -103,6 +103,24 @@ test('real relay without a password: plain, as before', { skip }, async () => {
 });
 
 // ---------- an attacker between the players and the real relay ----------
+test('real relay: the game limits its room (maxMembers), one more gets full; the relay allows no more than its own limit', { skip }, async () => {
+  for (const extra of [{ retry: true }, { password: undefined, room: 'plain' }]) {
+    const room = newRoom(), a = player(room, 'Alice', { ...extra, room, maxMembers: 2 });
+    assert.ok(await until(() => a.c.peer));
+    const b = player(room, 'Bob', { ...extra, room, maxMembers: 5 });             // too late to change it
+    await both([a, b], 2);
+    assert.deepEqual([a.c.maxMembers, b.c.maxMembers], [2, 2]);
+    const x = player(room, 'Carol', { ...extra, room, maxMembers: 5 });
+    assert.ok(await until(() => x.closed));
+    assert.equal(x.closed.code, 'full');
+    a.c.close(); b.c.close();
+  }
+  const a = player(newRoom(), 'Alice', { maxMembers: 1000 });
+  assert.ok(await until(() => a.c.peer));
+  assert.ok(a.c.maxMembers >= 2 && a.c.maxMembers < 1000, `the relay's own limit: ${a.c.maxMembers}`);
+  a.c.close();
+});
+
 async function attacked(password, rounds) {
   const room = newRoom();
   const attacker = await makeAttacker({ room, password, rounds, keyRounds: KEYS });

@@ -185,3 +185,28 @@ test('relay: a packed message that unpacks to a huge one is dropped', async () =
   await assert.rejects(inflate(bomb), /too long/);
   assert.equal((await inflate(await deflate(new Uint8Array(1 << 20)))).length, 1 << 20);
 });
+
+test('maxMembers goes with every enter (the one with the proof makes the room), and is left out without the option', async () => {
+  const saved = globalThis.WebSocket;
+  const enters = async opts => {
+    const sent = [];
+    globalThis.WebSocket = class {
+      constructor() { this.readyState = 0; setTimeout(() => { this.readyState = 1; this.in({ type: 'welcome' }); }, 1); }
+      in(m) { this.onmessage({ data: JSON.stringify(m) }); }
+      send(x) {
+        sent.push(JSON.parse(x));
+        if (sent.length === 1) this.in({ type: 'proof', challenge: '00112233445566778899aabbccddeeff', bits: 4 });
+        else if (sent.length === 2) this.in({ type: 'joined', peer: 1, host: 1, num: 1, maxMembers: opts.answer });
+      }
+      close() { this.readyState = 3; }
+    };
+    const c = await new Promise(res => relayConnect({ url: 'ws://x', room: 'r', ...opts, joined: res }));
+    c.close();
+    return { wanted: sent.filter(m => m.type === 'enter').map(m => m.maxMembers), is: c.maxMembers };
+  };
+  try {
+    assert.deepEqual(await enters({ maxMembers: 6, answer: 6 }), { wanted: [6, 6], is: 6 });
+    assert.deepEqual(await enters({ answer: 8 }), { wanted: [undefined, undefined], is: 8 });
+    assert.deepEqual(await enters({ maxMembers: 6 }), { wanted: [6, 6], is: 0 });          // an older relay does not say
+  } finally { globalThis.WebSocket = saved; }
+});

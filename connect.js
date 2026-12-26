@@ -18,7 +18,7 @@ import { connect as relay, roomId, sha256, checkProof, solveProof, callGame } fr
 import { connectDirect, STUN } from './direct.js';
 import { connectSecure, roomSecrets, cleanRoomName, ROUNDS } from './secure.js';
 
-export const VERSION = '1.8.1';
+export const VERSION = '1.9.0';
 export { roomId, sha256, checkProof, solveProof, STUN, relay, connectDirect, connectSecure, roomSecrets, cleanRoomName, ROUNDS };
 
 export function connect(o) {
@@ -63,6 +63,7 @@ function connectRetry(o, open) {
 
   const c = {
     get peer() { return up() ? cur.peer : 0; }, get host() { return up() ? cur.host : 0; }, get num() { return up() ? cur.num : 0; },
+    get maxMembers() { return (up() && cur.maxMembers) || 0; },
     get members() { return up() ? cur.members : []; },
     get sent() { return sent + (cur ? cur.sent : 0); }, get received() { return received + (cur ? cur.received : 0); },
     get safetyCode() { return (up() && cur.safetyCode) || ''; }, get encrypted() { return !!o.password; },
